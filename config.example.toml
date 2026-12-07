@@ -1,0 +1,25 @@
+# Semaphore configuration.
+#
+# Copy this file to config.toml and edit it. Semaphore reads ./config.toml by default;
+# set SEMAPHORE_CONFIG=/path/to/config.toml to use a different file. If no config file
+# exists, the defaults shown here are used.
+#
+# Relative paths are resolved against the folder this file is in.
+
+[database]
+# The SQLite database file. Created on first start.
+path = "data/chat.db"
+
+[backup]
+# Take online backups of the database while Semaphore runs.
+enabled = true
+
+# Folder the backups are written to. Point this at separate storage (another disk or
+# a network share) so a failed drive doesn't take the backups with it.
+directory = "backups"
+
+# Take a new backup when the newest one is this many hours old (minimum 0.25).
+interval_hours = 24
+
+# How many of the most recent backups to keep. Older ones are deleted. 0 keeps all.
+keep = 14

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Logo from './Logo.svelte';
 	import PointList from './PointList.svelte';
-	import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_COMMANDS, TAGLINE } from '#lib/about.ts';
+	import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES, TAGLINE } from '#lib/about.ts';
 </script>
 
 <div class="landing">
@@ -45,10 +45,12 @@
 		<h2>Running Semaphore</h2>
 		<p class="muted">Semaphore handles chat; your infrastructure handles the perimeter.</p>
 		<PointList points={DEPLOYMENT} />
-		<figure class="run">
-			<figcaption>Build and start it on your own server</figcaption>
-			<pre><code>{RUN_COMMANDS}</code></pre>
-		</figure>
+		{#each RUN_RECIPES as recipe (recipe.caption)}
+			<figure class="run">
+				<figcaption>{recipe.caption}</figcaption>
+				<pre><code>{recipe.code}</code></pre>
+			</figure>
+		{/each}
 	</section>
 
 	<footer class="landing-footer">

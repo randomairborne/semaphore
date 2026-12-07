@@ -2,7 +2,7 @@
 
 Semaphore is self-hosted team chat, meant to run on your own servers. There is no cloud version. It's a small SvelteKit 3 app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
-- Users register and log in with **email + password**. Passwords are hashed with scrypt, and sessions use httpOnly cookies.
+- Users register and log in with **email + password**. Passwords are hashed with **Argon2id** (Node's built-in `crypto.argon2Sync`, OWASP parameters, random per-password salt). Older scrypt hashes still work and are upgraded on the user's next login. Sessions use httpOnly cookies, and only a hash of each session token is stored.
 - Everyone picks a unique **@handle**, which they can change under Settings. Handles are how people find each other: invites and new DMs work by handle only.
 - **Emails are private.** Only the account owner ever sees their own email. Functions that describe other users return `PublicUser` (`id`, `handle`, `displayName`), which has no email field. `src/lib/server/privacy.test.ts` checks this.
 - Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
@@ -21,9 +21,52 @@ npm run dev        # dev server
 npm test           # unit tests (vitest, in-memory SQLite)
 npm run check      # svelte-check / TypeScript
 npm run build && ORIGIN=http://localhost:3000 npm start
+npm run backup     # take a backup now (safe while the server runs)
 ```
 
-`DATABASE_PATH` (declared in `src/env.ts`) sets where the database lives. It defaults to `data/chat.db`.
+## Configuration: `config.toml`
+
+Semaphore reads `./config.toml`, or the file named by `SEMAPHORE_CONFIG`. Copy `config.example.toml` to get started; it documents every option. Without a config file the defaults are used. Unknown keys are an error, so typos don't go unnoticed. Relative paths resolve against the folder the config file is in.
+
+```toml
+[database]
+path = "data/chat.db"
+
+[backup]
+enabled = true
+directory = "backups"   # put this on separate storage
+interval_hours = 24     # back up when the newest backup is this old
+keep = 14               # newest backups to keep; 0 keeps all
+```
+
+`ORIGIN` (the public URL, e.g. `https://chat.example.internal`) must also be set in production. SvelteKit uses it to reject cross-site form posts.
+
+## Backups
+
+Backups use SQLite's own Online Backup API (through `node:sqlite`'s `backup()`). Each one is a consistent snapshot taken while the app keeps running, including writes still in the WAL. A test in `src/lib/server/backup.test.ts` proves this against a plain file copy.
+
+- Each backup is written as `.partial`, checked with `PRAGMA quick_check`, then renamed to `semaphore-<UTC time>.db`, so a half-written file never looks like a backup.
+- Whether a backup is due is judged from the newest file in the folder, so restarts neither skip nor repeat one. Pruning only ever deletes files matching that naming pattern.
+- `npm run backup` takes one on demand, using the same config.
+
+**Restoring:** stop Semaphore. Copy the backup over the database file, and delete any `chat.db-wal` and `chat.db-shm` next to it. Then start Semaphore again.
+
+## Docker
+
+Every push to `main` publishes `ghcr.io/randomairborne/semaphore:latest` for `linux/amd64` and `linux/arm64`. A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` and `X`. See `.github/workflows/docker.yml`.
+
+```sh
+docker run -d --name semaphore -p 3000:3000 \
+  -e ORIGIN=https://chat.example.internal \
+  -v semaphore-data:/data \
+  -v /mnt/backups/semaphore:/backups \
+  ghcr.io/randomairborne/semaphore:latest
+```
+
+- The database is in the `/data` volume and backups go to `/backups`. The image's settings are in `docker/config.toml`. Mount your own file at `/etc/semaphore/config.toml` to change them.
+- The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
+- Take a backup on demand with `docker exec semaphore npm run backup`.
+- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000.
 
 ## Layout
 
@@ -38,7 +81,9 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 | `src/lib/mentions.ts`, `src/lib/server/mentions.ts` | Parsing @mentions; recording them and listing them for notifications |
 | `src/routes/api/mentions/+server.ts` | JSON endpoint the page polls for new mentions |
 | `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
-| `src/hooks.server.ts` | Session lookup, then applies `routing.ts` |
+| `src/lib/server/config.ts` | Loads and validates `config.toml` |
+| `src/lib/server/backup.ts`, `scripts/backup.ts` | Scheduled and on-demand SQLite backups |
+| `src/hooks.server.ts` | Startup (`init`: open DB, start backups), then session lookup and `routing.ts` on each request |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
 
 SQLite tuning (WAL, `synchronous=NORMAL`, 64 MiB cache, 256 MiB mmap and others) is set in `PRAGMAS` in `src/lib/server/db.ts`.

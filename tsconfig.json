@@ -7,6 +7,6 @@
 		"sourceMap": true,
 		"strict": true
 	},
-	"include": ["src", "test", "*"],
+	"include": ["src", "scripts", "test", "*"],
 	"exclude": ["src/service-worker"]
 }

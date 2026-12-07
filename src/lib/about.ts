@@ -29,7 +29,7 @@ export const PRIVACY: Point[] = [
 	},
 	{
 		title: 'Careful with credentials',
-		body: 'Passwords are hashed with scrypt, and session tokens are stored only as hashes, so a copied database can’t be used to log in as anyone.'
+		body: 'Passwords are hashed with Argon2id, and session tokens are stored only as hashes, so a copied database can’t be used to log in as anyone.'
 	},
 	{
 		title: 'No push service in the middle',
@@ -69,11 +69,32 @@ export const DEPLOYMENT: Point[] = [
 	},
 	{
 		title: 'Sized for one organization',
-		body: 'Semaphore is built for a single server and a single company, not internet scale. Its only dependency is Node.js; there is no separate database server to run.'
+		body: 'Semaphore is built for a single server and a single company, not internet scale. There is no separate database server to run.'
+	},
+	{
+		title: 'Backups built in',
+		body: 'Semaphore takes consistent online backups with SQLite’s own backup API, on a schedule you set in config.toml, into a folder you choose. Point it at separate storage.'
 	}
 ];
 
-export const RUN_COMMANDS = `npm ci && npm run build
-DATABASE_PATH=/srv/semaphore/chat.db \\
-ORIGIN=https://chat.example.internal \\
-node build`;
+export interface RunRecipe {
+	caption: string;
+	code: string;
+}
+
+export const RUN_RECIPES: RunRecipe[] = [
+	{
+		caption: 'With Docker (images for x86-64 and ARM64)',
+		code: `docker run -d --name semaphore -p 3000:3000 \\
+  -e ORIGIN=https://chat.example.internal \\
+  -v semaphore-data:/data \\
+  -v /mnt/backups/semaphore:/backups \\
+  ghcr.io/randomairborne/semaphore:latest`
+	},
+	{
+		caption: 'Or from source, with Node.js',
+		code: `npm ci && npm run build
+cp config.example.toml config.toml   # set paths and backups
+ORIGIN=https://chat.example.internal node build`
+	}
+];

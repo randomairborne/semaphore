@@ -1,0 +1,14 @@
+.git
+.github
+.claude
+node_modules
+build
+.svelte-kit
+data
+backups
+config.toml
+.env
+.env.*
+Dockerfile
+.dockerignore
+*.log

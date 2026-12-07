@@ -1,0 +1,12 @@
+# Config used inside the Docker image. To change it, mount your own file over
+# /etc/semaphore/config.toml (see config.example.toml for every option).
+
+[database]
+path = "/data/chat.db"
+
+[backup]
+enabled = true
+# Mount separate storage here, e.g. -v /mnt/backups/semaphore:/backups
+directory = "/backups"
+interval_hours = 24
+keep = 14

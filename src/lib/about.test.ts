@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_COMMANDS } from './about';
+import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES } from './about';
 import { readFileSync } from 'node:fs';
 
 describe('landing page copy', () => {
@@ -16,9 +16,23 @@ describe('landing page copy', () => {
 		const all = JSON.stringify([INTRO, PRIVACY, FEATURES]);
 		expect(all).not.toMatch(/end-to-end|encrypted at rest|zero-knowledge/i);
 	});
-	it('documents the env vars the app actually reads', () => {
-		expect(RUN_COMMANDS).toContain('DATABASE_PATH=');
-		expect(readFileSync('src/env.ts', 'utf8')).toContain('DATABASE_PATH');
-		expect(RUN_COMMANDS).toContain('node build');
+	it('names the password hash the code actually uses', () => {
+		const credentials = PRIVACY.find((p) => p.title === 'Careful with credentials')!;
+		expect(credentials.body).toMatch(/Argon2id/);
+		expect(readFileSync('src/lib/server/auth.ts', 'utf8')).toMatch(/argon2Sync\('argon2id'/);
+	});
+	it('run recipes match the Dockerfile and config the app actually uses', () => {
+		const [docker, source] = RUN_RECIPES;
+		const dockerfile = readFileSync('Dockerfile', 'utf8');
+		const containerConfig = readFileSync('docker/config.toml', 'utf8');
+		expect(docker.code).toContain('ghcr.io/randomairborne/semaphore');
+		for (const volume of ['/data', '/backups']) {
+			expect(docker.code).toContain(`:${volume}`);
+			expect(dockerfile).toContain(`"${volume}"`);
+			expect(containerConfig).toContain(`"${volume}`);
+		}
+		expect(dockerfile).toMatch(/EXPOSE 3000/);
+		expect(source.code).toContain('cp config.example.toml config.toml');
+		expect(source.code).toContain('node build');
 	});
 });
