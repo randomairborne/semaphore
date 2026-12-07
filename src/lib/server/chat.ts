@@ -142,8 +142,18 @@ export function listChannels(db: DB, groupId: number, userId: number): Channel[]
 		.all(groupId) as unknown as Channel[];
 }
 
+/** Throws 403 unless `userId` created (owns) the group. Non-members still get 404. */
+export function requireOwner(db: DB, groupId: number, userId: number): Group {
+	const group = getGroupForMember(db, groupId, userId);
+	if (group.ownerId !== userId) {
+		throw new ChatError(403, 'Only the group creator can do that.');
+	}
+	return group;
+}
+
+/** Owner-only: add a channel to the group. */
 export function createChannel(db: DB, userId: number, groupId: number, name: string): Channel {
-	getGroupForMember(db, groupId, userId);
+	requireOwner(db, groupId, userId);
 	const channelName = normalizeChannelName(name);
 	if (db.prepare('SELECT 1 FROM channels WHERE group_id = ? AND name = ?').get(groupId, channelName)) {
 		throw new ChatError(409, `#${channelName} already exists.`);
@@ -153,6 +163,26 @@ export function createChannel(db: DB, userId: number, groupId: number, name: str
 			.lastInsertRowid
 	);
 	return { id, groupId, name: channelName };
+}
+
+/** Owner-only: delete a channel and its messages. A group always keeps at least one channel. */
+export function deleteChannel(db: DB, userId: number, groupId: number, channelId: number): void {
+	requireOwner(db, groupId, userId);
+	getChannelForMember(db, groupId, channelId, userId);
+	const { n } = db.prepare('SELECT COUNT(*) AS n FROM channels WHERE group_id = ?').get(groupId) as {
+		n: number;
+	};
+	if (n <= 1) throw new ChatError(400, 'A group needs at least one channel.');
+	db.prepare('DELETE FROM channels WHERE id = ?').run(channelId);
+}
+
+/**
+ * Owner-only: delete the group. Foreign-key cascades remove its members, channels,
+ * messages and invites; invite DMs stay in the conversation as plain text.
+ */
+export function deleteGroup(db: DB, userId: number, groupId: number): void {
+	requireOwner(db, groupId, userId);
+	db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
 }
 
 /** Returns the channel if it exists in `groupId` and `userId` is a member of that group. */

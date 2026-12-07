@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isActionFailure, isHttpError } from '@sveltejs/kit';
-import { failFrom, formString, orError, parseId } from './http';
+import { failFrom, formString, orError, parseId, safeRedirectPath } from './http';
 import { ChatError } from './types';
 
 function catchErr(fn: () => unknown): unknown {
@@ -52,4 +52,16 @@ describe('formString', () => {
 		expect(formString(fd, 'missing')).toBe('');
 		expect(formString(fd, 'f')).toBe('');
 	});
+});
+
+describe('safeRedirectPath', () => {
+	const prefix = '/groups/1';
+	it('allows the prefix itself and paths beneath it', () => {
+		expect(safeRedirectPath('/groups/1', prefix, '/x')).toBe('/groups/1');
+		expect(safeRedirectPath('/groups/1/channels/2', prefix, '/x')).toBe('/groups/1/channels/2');
+	});
+	it.each(['/groups/10', '/dm/1', '//evil.com/groups/1', 'https://evil.com', '/\\evil.com', ''])(
+		'falls back for %j',
+		(target) => expect(safeRedirectPath(target, prefix, '/x')).toBe('/x')
+	);
 });

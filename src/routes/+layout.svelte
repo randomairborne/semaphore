@@ -15,47 +15,32 @@
 		return () => clearInterval(timer);
 	});
 
-	const isActive = (href: string) => page.url.pathname.startsWith(href);
+	const isActive = (href: string) =>
+		page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
 </script>
 
 {#if data.user}
 	<div class="app">
-		<nav class="sidebar">
-			<header>
-				<strong>{data.user.displayName}</strong>
-				<form method="POST" action="/logout"><button class="link">Log out</button></form>
-			</header>
-
-			<section>
-				<h2>Groups</h2>
-				<ul>
-					{#each data.groups as group (group.id)}
-						<li><a href="/groups/{group.id}" class:active={isActive(`/groups/${group.id}`)}>{group.name}</a></li>
-					{:else}
-						<li class="muted">No groups yet</li>
-					{/each}
-				</ul>
-				<a href="/" class="small">+ New group</a>
-			</section>
-
-			<section>
-				<h2>
-					Direct messages
+		<header class="topbar">
+			<nav class="tabs" aria-label="Groups">
+				{#each data.groups as group (group.id)}
+					{@const href = `/groups/${group.id}`}
+					<a {href} class="tab" class:active={isActive(href)} aria-current={isActive(href) ? 'page' : undefined}>
+						{group.name}
+					</a>
+				{/each}
+				<a href="/" class="tab new" class:active={page.url.pathname === '/'} title="Create a group">+ New group</a>
+			</nav>
+			<div class="topbar-right">
+				<a href="/dm" class="tab" class:active={isActive('/dm')}>
+					Messages
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
-				</h2>
-				<ul>
-					{#each data.conversations as convo (convo.user.id)}
-						<li><a href="/dm/{convo.user.id}" class:active={isActive(`/dm/${convo.user.id}`)}>{convo.user.displayName}</a></li>
-					{:else}
-						<li class="muted">No conversations</li>
-					{/each}
-				</ul>
-				<form method="GET" action="/dm" class="inline">
-					<input name="email" type="email" placeholder="Message by email…" required />
-				</form>
-			</section>
-		</nav>
-		<div class="content">{@render children()}</div>
+				</a>
+				<span class="who">{data.user.displayName}</span>
+				<form method="POST" action="/logout"><button class="link">Log out</button></form>
+			</div>
+		</header>
+		<div class="workspace">{@render children()}</div>
 	</div>
 {:else}
 	{@render children()}

@@ -8,7 +8,9 @@
 
 <main class="padded">
 	<h1>Welcome, {data.user?.displayName}</h1>
-	<p>Pick a group or conversation from the sidebar, or start a new group.</p>
+	<p class="muted">
+		{#if data.groups.length}Pick a group from the tabs above, or start a new one.{:else}You're not in any groups yet. Create one, or wait for an invite under <a href="/dm">Messages</a>.{/if}
+	</p>
 
 	<h2>Create a group</h2>
 	<form method="POST" action="?/createGroup" use:enhance class="row">

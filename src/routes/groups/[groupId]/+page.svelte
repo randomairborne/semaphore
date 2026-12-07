@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { confirmSubmit } from '#lib/confirm.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -9,15 +10,7 @@
 
 <main class="padded">
 	<h1>{data.group.name}</h1>
-
-	<section>
-		<h2>New channel</h2>
-		<form method="POST" action="?/createChannel" use:enhance class="row">
-			<input name="name" placeholder="e.g. off-topic" maxlength="32" required />
-			<button>Create</button>
-		</form>
-		{#if form?.action === 'createChannel' && form.error}<p class="error">{form.error}</p>{/if}
-	</section>
+	<p class="muted">Pick a channel on the left to start chatting.</p>
 
 	<section>
 		<h2>Invite someone</h2>
@@ -34,14 +27,25 @@
 
 	<section>
 		<h2>Members ({data.members.length})</h2>
-		<ul class="members">
+		<ul class="member-list">
 			{#each data.members as m (m.id)}
 				<li>
 					<a href="/dm/{m.id}">{m.displayName}</a>
 					<span class="muted">{m.email}</span>
-					{#if m.role === 'owner'}<span class="badge">owner</span>{/if}
+					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
 				</li>
 			{/each}
 		</ul>
 	</section>
+
+	{#if data.isOwner}
+		<section class="danger">
+			<h2>Delete group</h2>
+			<p class="muted">Permanently deletes every channel and message in {data.group.name}.</p>
+			<form method="POST" action="?/deleteGroup" use:enhance={confirmSubmit(`Delete ${data.group.name} for everyone? This can't be undone.`)}>
+				<button class="destructive">Delete group</button>
+			</form>
+			{#if form?.action === 'deleteGroup' && form.error}<p class="error">{form.error}</p>{/if}
+		</section>
+	{/if}
 </main>

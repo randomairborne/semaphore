@@ -4,6 +4,8 @@ import {
 	countPendingInvites,
 	createChannel,
 	createGroup,
+	deleteChannel,
+	deleteGroup,
 	getChannelForMember,
 	getGroupForMember,
 	inviteToGroup,
@@ -16,6 +18,7 @@ import {
 	listMessages,
 	normalizeChannelName,
 	postMessage,
+	requireOwner,
 	respondToInvite,
 	sendDirectMessage,
 	validateGroupName,
@@ -85,17 +88,38 @@ describe('groups', () => {
 	});
 });
 
+/** setup() plus bob as a regular (non-owner) member. */
+function setupWithMember() {
+	const ctx = setup();
+	const { inviteId } = inviteToGroup(ctx.db, ctx.alice.id, ctx.group.id, 'bob@example.com');
+	respondToInvite(ctx.db, ctx.bob.id, inviteId, true);
+	return ctx;
+}
+
+describe('requireOwner', () => {
+	it('returns the group for its owner', () => {
+		const { db, alice, group } = setup();
+		expect(requireOwner(db, group.id, alice.id).id).toBe(group.id);
+	});
+	it('403s for members and 404s for non-members', () => {
+		const { db, bob, carol, group } = setupWithMember();
+		expect(() => requireOwner(db, group.id, bob.id)).toThrow(status(403));
+		expect(() => requireOwner(db, group.id, carol.id)).toThrow(status(404));
+	});
+});
+
 describe('channels', () => {
-	it('lets members create uniquely-named channels', () => {
+	it('lets the owner create uniquely-named channels', () => {
 		const { db, alice, group } = setup();
 		const ch = createChannel(db, alice.id, group.id, 'Random Stuff');
 		expect(ch.name).toBe('random-stuff');
 		expect(listChannels(db, group.id, alice.id).map((c) => c.name)).toEqual(['general', 'random-stuff']);
 		expect(() => createChannel(db, alice.id, group.id, 'random stuff')).toThrow(status(409));
 	});
-	it('forbids non-members from creating channels', () => {
-		const { db, bob, group } = setup();
-		expect(() => createChannel(db, bob.id, group.id, 'sneaky')).toThrow(status(404));
+	it('forbids regular members (403) and non-members (404) from creating channels', () => {
+		const { db, bob, carol, group } = setupWithMember();
+		expect(() => createChannel(db, bob.id, group.id, 'sneaky')).toThrow(status(403));
+		expect(() => createChannel(db, carol.id, group.id, 'sneaky')).toThrow(status(404));
 	});
 	it('allows the same channel name in different groups', () => {
 		const { db, alice, bob } = setup();
@@ -107,6 +131,66 @@ describe('channels', () => {
 		const { db, alice, general } = setup();
 		const g2 = createGroup(db, alice.id, 'Other');
 		expect(() => getChannelForMember(db, g2.id, general.id, alice.id)).toThrow(status(404));
+	});
+});
+
+describe('deleteChannel', () => {
+	it('lets the owner delete a channel along with its messages', () => {
+		const { db, alice, group } = setup();
+		const ch = createChannel(db, alice.id, group.id, 'temp');
+		postMessage(db, alice.id, group.id, ch.id, 'bye');
+		deleteChannel(db, alice.id, group.id, ch.id);
+		expect(listChannels(db, group.id, alice.id).map((c) => c.name)).toEqual(['general']);
+		expect(db.prepare('SELECT COUNT(*) AS n FROM messages').get()).toEqual({ n: 0 });
+	});
+	it('refuses to delete the last channel', () => {
+		const { db, alice, group, general } = setup();
+		expect(() => deleteChannel(db, alice.id, group.id, general.id)).toThrow(status(400));
+	});
+	it('forbids members (403) and non-members (404)', () => {
+		const { db, alice, bob, carol, group } = setupWithMember();
+		const ch = createChannel(db, alice.id, group.id, 'temp');
+		expect(() => deleteChannel(db, bob.id, group.id, ch.id)).toThrow(status(403));
+		expect(() => deleteChannel(db, carol.id, group.id, ch.id)).toThrow(status(404));
+		expect(listChannels(db, group.id, alice.id)).toHaveLength(2);
+	});
+	it('404s for a channel from another group', () => {
+		const { db, alice, group } = setup();
+		const g2 = createGroup(db, alice.id, 'Other');
+		createChannel(db, alice.id, group.id, 'extra');
+		const [otherGeneral] = listChannels(db, g2.id, alice.id);
+		expect(() => deleteChannel(db, alice.id, group.id, otherGeneral.id)).toThrow(status(404));
+	});
+});
+
+describe('deleteGroup', () => {
+	it('removes the group, its channels, messages, memberships and invites', () => {
+		const { db, alice, bob, carol, group, general } = setupWithMember();
+		postMessage(db, bob.id, group.id, general.id, 'hello');
+		inviteToGroup(db, alice.id, group.id, 'carol@example.com');
+
+		deleteGroup(db, alice.id, group.id);
+
+		expect(listGroupsForUser(db, alice.id)).toEqual([]);
+		expect(listGroupsForUser(db, bob.id)).toEqual([]);
+		for (const table of ['groups', 'group_members', 'channels', 'messages', 'invites']) {
+			expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+		}
+		expect(countPendingInvites(db, carol.id)).toBe(0);
+	});
+	it('keeps invite DMs as plain messages', () => {
+		const { db, alice, carol, group } = setup();
+		inviteToGroup(db, alice.id, group.id, 'carol@example.com');
+		deleteGroup(db, alice.id, group.id);
+		const [dm] = listDirectMessages(db, carol.id, alice.id).messages;
+		expect(dm.invite).toBeNull();
+		expect(dm.body).toBe('Invited you to join Book Club');
+	});
+	it('forbids members (403) and non-members (404)', () => {
+		const { db, alice, bob, carol, group } = setupWithMember();
+		expect(() => deleteGroup(db, bob.id, group.id)).toThrow(status(403));
+		expect(() => deleteGroup(db, carol.id, group.id)).toThrow(status(404));
+		expect(listGroupsForUser(db, alice.id)).toHaveLength(1);
 	});
 });
 

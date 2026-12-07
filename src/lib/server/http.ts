@@ -28,3 +28,12 @@ export function formString(data: FormData, key: string): string {
 	const v = data.get(key);
 	return typeof v === 'string' ? v : '';
 }
+
+/**
+ * Only follow a client-supplied redirect target if it's a same-site path under `prefix`
+ * (blocks open redirects such as `//evil.com` or `https://...`).
+ */
+export function safeRedirectPath(target: string, prefix: string, fallback: string): string {
+	if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return fallback;
+	return target === prefix || target.startsWith(`${prefix}/`) ? target : fallback;
+}

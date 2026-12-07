@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS groups (
-	id INTEGER PRIMARY KEY,
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL,
 	owner_id INTEGER NOT NULL REFERENCES users(id),
 	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS group_members (
 );
 
 CREATE TABLE IF NOT EXISTS channels (
-	id INTEGER PRIMARY KEY,
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
 	name TEXT NOT NULL,
 	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_by_channel ON messages (channel_id, id);
 
 CREATE TABLE IF NOT EXISTS invites (
-	id INTEGER PRIMARY KEY,
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
 	inviter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	invitee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -72,11 +72,29 @@ CREATE INDEX IF NOT EXISTS dm_by_sender ON direct_messages (sender_id, recipient
 CREATE INDEX IF NOT EXISTS dm_by_recipient ON direct_messages (recipient_id, sender_id, id);
 `;
 
+/**
+ * Connection tuning, applied on every open:
+ * - WAL lets readers proceed while a write is in progress; NORMAL sync is safe under WAL
+ *   (a crash can lose the last commits but never corrupts the database).
+ * - ~64 MiB page cache (negative = KiB), 256 MiB memory-mapped I/O, temp tables in RAM.
+ * - Wait up to 5s for a lock instead of failing immediately with SQLITE_BUSY.
+ * - Enforce foreign keys (SQLite leaves them off by default); cascading deletes rely on this.
+ */
+export const PRAGMAS: ReadonlyArray<readonly [string, string]> = [
+	['journal_mode', 'WAL'],
+	['synchronous', 'NORMAL'],
+	['cache_size', '-65536'],
+	['mmap_size', '268435456'],
+	['temp_store', 'MEMORY'],
+	['busy_timeout', '5000'],
+	['foreign_keys', 'ON']
+];
+
 /** Open (creating if needed) a SQLite database and apply the schema. Pass ':memory:' for tests. */
 export function openDb(path: string): DB {
 	if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
-	db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+	for (const [name, value] of PRAGMAS) db.exec(`PRAGMA ${name} = ${value};`);
 	db.exec(SCHEMA);
 	return db;
 }

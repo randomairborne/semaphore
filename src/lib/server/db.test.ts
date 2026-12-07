@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { openDb, transaction } from './db';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { PRAGMAS, openDb, transaction } from './db';
 
 describe('openDb', () => {
 	it('creates all tables', () => {
@@ -52,5 +55,56 @@ describe('transaction', () => {
 			})
 		).toThrow('boom');
 		expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 0 });
+	});
+});
+
+describe('pragmas', () => {
+	// WAL and mmap only apply to file-backed databases, so test against a temp file.
+	let dir: string | undefined;
+	afterEach(() => {
+		if (dir) rmSync(dir, { recursive: true, force: true });
+		dir = undefined;
+	});
+
+	const read = (db: ReturnType<typeof openDb>, name: string) =>
+		Object.values(db.prepare(`PRAGMA ${name}`).get() as object)[0];
+
+	it('applies every tuning pragma to a file database', () => {
+		dir = mkdtempSync(join(tmpdir(), 'chat-db-'));
+		const db = openDb(join(dir, 'nested', 'test.db'));
+		expect(read(db, 'journal_mode')).toBe('wal');
+		expect(read(db, 'synchronous')).toBe(1); // NORMAL
+		expect(read(db, 'cache_size')).toBe(-65536);
+		expect(read(db, 'mmap_size')).toBe(268435456);
+		expect(read(db, 'temp_store')).toBe(2); // MEMORY
+		expect(read(db, 'busy_timeout')).toBe(5000);
+		expect(read(db, 'foreign_keys')).toBe(1);
+		db.close();
+	});
+
+	it('covers the expected set of pragmas', () => {
+		expect(PRAGMAS.map(([name]) => name)).toEqual([
+			'journal_mode',
+			'synchronous',
+			'cache_size',
+			'mmap_size',
+			'temp_store',
+			'busy_timeout',
+			'foreign_keys'
+		]);
+	});
+});
+
+describe('ids', () => {
+	it('never reuses a deleted channel id, so stale links cannot point at a new channel', () => {
+		const db = openDb(':memory:');
+		db.prepare("INSERT INTO users (email, display_name, password_hash) VALUES ('a@b.co', 'a', 'x')").run();
+		db.prepare("INSERT INTO groups (name, owner_id) VALUES ('g', 1)").run();
+		const add = (name: string) =>
+			Number(db.prepare('INSERT INTO channels (group_id, name) VALUES (1, ?)').run(name).lastInsertRowid);
+		add('one');
+		const two = add('two');
+		db.prepare('DELETE FROM channels WHERE id = ?').run(two);
+		expect(add('three')).toBeGreaterThan(two);
 	});
 });
