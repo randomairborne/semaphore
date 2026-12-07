@@ -256,6 +256,18 @@ describe('group layout and page', () => {
 		expect(getDb().prepare('SELECT COUNT(*) AS n FROM groups WHERE id = ?').get(group.id)).toEqual({ n: 0 });
 	});
 
+	it('leaveGroup: a member leaves and goes home; the creator is refused', async () => {
+		const { alice, bob, params, group } = setup();
+		expect(await outcome(() => groupPage.actions.leaveGroup(event({ user: bob, params })))).toEqual({
+			kind: 'redirect',
+			status: 303,
+			location: '/'
+		});
+		expect(listMembers(getDb(), group.id, alice.id).map((m) => m.id)).toEqual([alice.id]);
+		const owner = await outcome(() => groupPage.actions.leaveGroup(event({ user: alice, params })));
+		expect(owner).toMatchObject({ kind: 'fail', status: 403, data: { action: 'leaveGroup' } });
+	});
+
 	it('createLink / revokeLink: create a link with the chosen options, then revoke it', async () => {
 		const { alice, params, group } = setup();
 		const expires = choiceValue(EXPIRY_CHOICES[0].ms);

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { createChannel, deleteChannel, deleteGroup, inviteToGroup, removeMember } from '#lib/server/chat.ts';
+import { createChannel, deleteChannel, deleteGroup, inviteToGroup, leaveGroup, removeMember } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { getHub, publishDirectMessage } from '#lib/server/realtime.ts';
@@ -70,6 +70,15 @@ export const actions: Actions = {
 		const deletedHref = `${groupHref}/channels/${channelId}`;
 		const target = safeRedirectPath(formString(data, 'redirectTo'), groupHref, groupHref);
 		redirect(303, safeRedirectPath(target, deletedHref, '') ? groupHref : target);
+	},
+	/** Leave the group (members only, not its creator), then go home. */
+	leaveGroup: async ({ params, locals }) => {
+		try {
+			removeStoredFiles(getConfig().uploads.directory, leaveGroup(getDb(), locals.user!.id, parseId(params.groupId)));
+		} catch (err) {
+			return failFrom(err, { action: 'leaveGroup' });
+		}
+		redirect(303, '/');
 	},
 	deleteGroup: async ({ params, locals }) => {
 		try {

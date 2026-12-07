@@ -9,6 +9,7 @@
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import { isDeletedHandle } from '#lib/handle.ts';
+	import { personContextMenu } from '#lib/context-menu.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -31,8 +32,8 @@
 
 <div class="chat">
 	<header class="chat-header">
-		<Avatar user={data.other} size={28} />
-		<h1>{data.other.displayName} {#if !otherDeleted}<span class="handle">@{data.other.handle}</span>{/if}</h1>
+		<span class="person" {@attach personContextMenu(data.other, data.user?.id)}><Avatar user={data.other} size={28} /></span>
+		<h1 {@attach personContextMenu(data.other, data.user?.id)}>{data.other.displayName} {#if !otherDeleted}<span class="handle">@{data.other.handle}</span>{/if}</h1>
 		<DrawerToggle name="conversations" label="Chats" />
 	</header>
 
@@ -41,10 +42,10 @@
 			{@const mine = msg.senderId !== data.other.id}
 			{@const author = mine && data.user ? data.user : data.other}
 			<li class="msg">
-				<Avatar user={author} size={36} />
+				<span class="person" {@attach personContextMenu(author, data.user?.id)}><Avatar user={author} size={36} /></span>
 				<div class="msg-main">
 				<div class="meta">
-					<strong>{author.displayName}</strong>
+					<strong {@attach personContextMenu(author, data.user?.id)}>{author.displayName}</strong>
 					<time>{formatTime(msg.createdAt)}</time>
 				</div>
 				{#if msg.invite}

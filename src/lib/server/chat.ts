@@ -227,6 +227,29 @@ export function removeMember(db: DB, ownerId: number, groupId: number, memberId:
 	});
 }
 
+/**
+ * Leave a group. The creator can't (they'd leave it ownerless on purpose; they can delete it
+ * instead). Like being removed, the invite links you made for it are revoked. If nobody is left
+ * (possible in a group whose creator deleted their account), the group goes too; returns the
+ * stored names of its files then, for removal from disk.
+ */
+export function leaveGroup(db: DB, userId: number, groupId: number, now = Date.now()): string[] {
+	const group = getGroupForMember(db, groupId, userId);
+	if (group.ownerId === userId) {
+		throw new ChatError(403, "You created this group, so you can't leave it. You can delete it from its page instead.");
+	}
+	return transaction(db, () => {
+		db.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').run(groupId, userId);
+		db.prepare(
+			'UPDATE invite_links SET revoked_at = ? WHERE group_id = ? AND created_by = ? AND revoked_at IS NULL'
+		).run(now, groupId, userId);
+		if (db.prepare('SELECT 1 FROM group_members WHERE group_id = ? LIMIT 1').get(groupId)) return [];
+		const files = storedNames(db, 'c.group_id', groupId);
+		db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
+		return files;
+	});
+}
+
 // ---- channels & messages --------------------------------------------------
 
 const CHANNEL_COLUMNS = 'id, group_id, name, uploads_enabled';

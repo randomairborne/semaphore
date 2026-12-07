@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeDrawer, drawer, toggleDrawer } from './drawer.svelte';
 import { closeImage, openImage, viewer } from './image-viewer.svelte';
+import { closeContextMenu, contextMenu, openContextMenu, withContextMenu } from './context-menu.svelte';
 import { dismissAllPages, dismissPage, pages, receivePage, sendPage } from './paging.svelte';
 import {
 	notificationPermission,
@@ -93,6 +94,45 @@ describe('paging state', () => {
 		}) as unknown as typeof fetch;
 		await sendPage({ id: 7, displayName: 'Bob' }, offline);
 		expect(toasts.list.at(-1)).toMatchObject({ kind: 'error', message: "Couldn't page Bob. Please try again." });
+	});
+});
+
+describe('context menu state', () => {
+	const click = (x = 120, y = 80, target: unknown = null) => {
+		const event = { clientX: x, clientY: y, currentTarget: target, preventDefault: vi.fn() };
+		return event as unknown as MouseEvent & { preventDefault: ReturnType<typeof vi.fn> };
+	};
+
+	it('opens at the pointer, replacing the browser menu', () => {
+		closeContextMenu();
+		const e = click();
+		openContextMenu(e, 'Bob', [{ label: 'Message Bob', href: '/dm/2' }]);
+		expect(e.preventDefault).toHaveBeenCalled();
+		expect(contextMenu.open).toMatchObject({ x: 120, y: 80, label: 'Bob', items: [{ label: 'Message Bob' }] });
+		closeContextMenu();
+		expect(contextMenu.open).toBeNull();
+	});
+
+	it('leaves the browser menu alone when there is nothing to offer', () => {
+		closeContextMenu();
+		const e = click();
+		openContextMenu(e, 'You', []);
+		expect(e.preventDefault).not.toHaveBeenCalled();
+		expect(contextMenu.open).toBeNull();
+	});
+
+	it('withContextMenu adds the right-click handler, and removes it again', () => {
+		const listeners = new Map<string, EventListener>();
+		const element = {
+			addEventListener: (type: string, fn: EventListener) => listeners.set(type, fn),
+			removeEventListener: (type: string) => listeners.delete(type)
+		} as unknown as HTMLElement;
+		const detach = withContextMenu('Crew', () => [{ label: 'Open Crew', href: '/groups/1' }])(element) as () => void;
+		listeners.get('contextmenu')!(click(10, 20) as unknown as Event);
+		expect(contextMenu.open).toMatchObject({ label: 'Crew', x: 10, y: 20 });
+		detach();
+		expect(listeners.size).toBe(0);
+		closeContextMenu();
 	});
 });
 

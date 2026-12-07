@@ -229,6 +229,16 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .account-deleted { max-width: 68rem; margin: 1rem auto 0; padding: 0.7rem 1rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .conversation-closed { margin: 0; padding: 0.9rem var(--chat-pad); border-top: 1px solid var(--border); background: var(--panel); }
 
+/* right-click menu (ContextMenu.svelte), placed at the pointer */
+.context-menu { position: fixed; z-index: 70; min-width: 12rem; max-width: min(20rem, calc(100vw - 16px)); display: grid; padding: 0.3rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 12px 32px rgb(15 18 28 / 0.2); }
+.context-menu a, .context-menu button, .context-menu-note { display: block; width: 100%; text-align: left; padding: 0.45rem 0.65rem; border-radius: 6px; background: none; color: inherit; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu a:hover, .context-menu a:focus-visible, .context-menu button:hover, .context-menu button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.context-menu .menu-danger { color: var(--error); }
+.context-menu .menu-danger:hover, .context-menu .menu-danger:focus-visible { background: #fdecea; color: var(--error); }
+.context-menu-note { color: var(--muted); font-size: 0.82rem; white-space: normal; cursor: default; }
+/* wraps a profile picture to give it a right-click menu, without changing the layout */
+.person { display: contents; }
+
 /* member name that opens a menu: send a message, or page them */
 .member-menu { position: relative; min-width: 0; }
 .member-menu summary { list-style: none; cursor: pointer; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; }

@@ -5,6 +5,11 @@ export function removeMemberMessage(member: { displayName: string; handle: strin
 	return `Remove ${member.displayName} (@${member.handle}) from ${groupName}? They'll lose access to every channel, and invite links they made for this group will stop working.`;
 }
 
+/** The confirmation shown before leaving a group (from its page or its tab's menu). */
+export function leaveGroupMessage(groupName: string): string {
+	return `Leave ${groupName}? You'll need a new invite to come back.`;
+}
+
 /**
  * `use:enhance` callback that asks for confirmation before a destructive submit.
  * `stay`: for a form that posts to another page's action (e.g. removing a member from a channel's

@@ -5,6 +5,7 @@
 	import Attachments from '#lib/components/Attachments.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
+	import { personContextMenu } from '#lib/context-menu.svelte.ts';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
@@ -82,10 +83,10 @@
 			{#each messages as msg (msg.id)}
 				{@const parts = splitMentions(msg.body)}
 				<li class="msg" class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
-					<Avatar user={msg.author} size={36} />
+					<span class="person" {@attach personContextMenu(msg.author, data.user?.id, true)}><Avatar user={msg.author} size={36} /></span>
 					<div class="msg-main">
 						<div class="meta">
-							<strong>{msg.author.displayName}</strong>
+							<strong {@attach personContextMenu(msg.author, data.user?.id, true)}>{msg.author.displayName}</strong>
 							<time>{formatTime(msg.createdAt)}</time>
 						</div>
 						{#if msg.body}
@@ -125,7 +126,7 @@
 		</div>
 		<ul>
 			{#each data.members as m (m.id)}
-				<li>
+				<li {@attach personContextMenu(m, data.user?.id, true)}>
 					<Avatar user={m} size={22} />
 					<MemberMenu member={m} selfId={data.user?.id} />
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}

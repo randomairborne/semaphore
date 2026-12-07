@@ -4,6 +4,7 @@
 	import DrawerScrim from '#lib/components/DrawerScrim.svelte';
 	import { DRAWER_IDS } from '#lib/drawer.ts';
 	import { isDeletedHandle } from '#lib/handle.ts';
+	import { personContextMenu } from '#lib/context-menu.svelte.ts';
 	import { drawer } from '#lib/drawer.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -20,7 +21,7 @@
 			{#each data.conversations as convo (convo.user.id)}
 				{@const href = `/dm/${convo.user.id}`}
 				<li>
-					<a {href} class="with-avatar" class:active={page.url.pathname === href}
+					<a {href} class="with-avatar" class:active={page.url.pathname === href} {@attach personContextMenu(convo.user, page.data.user?.id)}
 						><Avatar user={convo.user} size={22} /><span class="name">{convo.user.displayName} {#if !isDeletedHandle(convo.user.handle)}<span class="handle">@{convo.user.handle}</span>{/if}</span></a
 					>
 				</li>

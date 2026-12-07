@@ -13,6 +13,7 @@
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
 	import ImageViewer from '#lib/components/ImageViewer.svelte';
 	import PageAlert from '#lib/components/PageAlert.svelte';
+	import ContextMenu from '#lib/components/ContextMenu.svelte';
 	import { receivePage } from '#lib/paging.svelte.ts';
 	import { avatarUrl } from '#lib/avatars.ts';
 	import Toasts from '#lib/components/Toasts.svelte';
@@ -112,7 +113,7 @@
 				<span class="dm-icon" aria-hidden="true">@</span>
 				{#if data.pendingInvites > 0}<span class="badge" aria-hidden="true">{data.pendingInvites}</span>{/if}
 			</a>
-			<GroupTabs groups={data.groups} channelIds={data.channelIds} />
+			<GroupTabs groups={data.groups} channelIds={data.channelIds} selfId={data.user.id} />
 			<button class="add-group" commandfor="new-group-dialog" command="show-modal" title="Create or join a group" aria-label="Create or join a group">
 				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
 			</button>
@@ -140,6 +141,7 @@
 	<NewGroupDialog />
 	<ImageViewer />
 	<PageAlert />
+	<ContextMenu />
 {:else}
 	{@render children()}
 {/if}

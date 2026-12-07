@@ -16,6 +16,7 @@ import {
 	getGroupForMember,
 	inviteToGroup,
 	isMember,
+	leaveGroup,
 	listChannels,
 	listConversations,
 	listDirectMessages,
@@ -288,6 +289,36 @@ describe('direct messages', () => {
 		expect(() => sendDirectMessage(db, alice.id, alice.id, 'hi')).toThrow(status(400));
 		expect(() => sendDirectMessage(db, alice.id, 999, 'hi')).toThrow(status(404));
 		expect(() => listDirectMessages(db, alice.id, 999)).toThrow(status(404));
+	});
+});
+
+describe('leaveGroup', () => {
+	it('lets a member leave, revoking the invite links they made for it', () => {
+		const { db, alice, bob, group } = setup();
+		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob').inviteId, true);
+		db.prepare("INSERT INTO invite_links (token, group_id, created_by) VALUES ('bobs-link-token-1234', ?, ?)").run(group.id, bob.id);
+		expect(leaveGroup(db, bob.id, group.id, 99)).toEqual([]);
+		expect(isMember(db, group.id, bob.id)).toBe(false);
+		expect(db.prepare('SELECT revoked_at FROM invite_links WHERE created_by = ?').get(bob.id)).toEqual({ revoked_at: 99 });
+		expect(memberIds(db, group.id)).toEqual([alice.id]);
+	});
+	it("won't let the creator leave (they can delete it instead)", () => {
+		const { db, alice, group } = setup();
+		expect(() => leaveGroup(db, alice.id, group.id)).toThrow(status(403));
+		expect(isMember(db, group.id, alice.id)).toBe(true);
+	});
+	it('404s for a group you are not in', () => {
+		const { db, bob, group } = setup();
+		expect(() => leaveGroup(db, bob.id, group.id)).toThrow(status(404));
+	});
+	it('deletes a group with no creator once its last member leaves, returning its files', () => {
+		const { db, alice, bob, group, general } = setup();
+		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob').inviteId, true);
+		postMessage(db, bob.id, group.id, general.id, '', [{ storedName: 'c'.repeat(32), originalName: 'x.txt', mimeType: 'text/plain', size: 1 }]);
+		// As when the creator deletes their account: the group carries on without them.
+		db.prepare('DELETE FROM group_members WHERE user_id = ?').run(alice.id);
+		expect(leaveGroup(db, bob.id, group.id)).toEqual(['c'.repeat(32)]);
+		expect(db.prepare('SELECT COUNT(*) AS n FROM groups WHERE id = ?').get(group.id)).toEqual({ n: 0 });
 	});
 });
 

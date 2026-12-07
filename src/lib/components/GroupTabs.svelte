@@ -4,17 +4,63 @@
 	import { dropIndex, moveAnnouncement, moveItem } from '#lib/reorder.ts';
 	import { groupLink } from '#lib/last-channel.ts';
 	import { lastChannels } from '#lib/last-channel.svelte.ts';
-	import { showError } from '#lib/toasts.svelte.ts';
+	import { showError, showInfo } from '#lib/toasts.svelte.ts';
+	import { deserialize, type ActionResult } from '$app/forms';
+	import { goto, refreshAll } from '$app/navigation';
+	import { leaveGroupMessage } from '#lib/confirm.ts';
+	import type { MenuItem } from '#lib/context-menu.ts';
+	import { withContextMenu } from '#lib/context-menu.svelte.ts';
+	import { resultError } from '#lib/forms.ts';
 
 	interface Group {
 		id: number;
 		name: string;
+		ownerId: number;
 	}
 	let {
 		groups: serverGroups,
-		channelIds
-	}: { groups: Group[]; /** Each group's channel ids, to check a remembered channel still exists. */ channelIds?: Record<string, number[]> } =
-		$props();
+		channelIds,
+		selfId
+	}: {
+		groups: Group[];
+		/** Each group's channel ids, to check a remembered channel still exists. */
+		channelIds?: Record<string, number[]>;
+		/** The logged-in user, to know which groups they created (and so can't leave). */
+		selfId?: number;
+	} = $props();
+
+	/** Right-click a tab: open it, or leave the group (its creator can't). */
+	const tabMenu = (group: Group): MenuItem[] => [
+		{ label: `Open ${group.name}`, href: tabHref(group.id) },
+		group.ownerId === selfId
+			? { label: 'You created this group, so you can’t leave it', disabled: true }
+			: { label: 'Leave group…', danger: true, onselect: () => leave(group) }
+	];
+
+	/** Leave a group from its tab, without visiting it. */
+	async function leave(group: Group) {
+		if (!window.confirm(leaveGroupMessage(group.name))) return;
+		let result: ActionResult;
+		try {
+			const res = await fetch(`/groups/${group.id}?/leaveGroup`, {
+				method: 'POST',
+				headers: { 'x-sveltekit-action': 'true' },
+				body: new FormData()
+			});
+			result = deserialize(await res.text());
+		} catch {
+			showError(`Couldn't leave ${group.name}. Please try again.`);
+			return;
+		}
+		if (result.type !== 'redirect') {
+			showError(resultError(result) ?? `Couldn't leave ${group.name}. Please try again.`);
+			return;
+		}
+		showInfo(`You left ${group.name}.`);
+		// If you were in it, there's nothing left to look at: go home. Either way, refresh the tabs.
+		if (page.url.pathname.startsWith(`/groups/${group.id}/`) || page.url.pathname === `/groups/${group.id}`) await goto('/');
+		await refreshAll();
+	}
 
 	/** A tab returns to the channel last open in that group (if it still exists), else the group page. */
 	const tabHref = (groupId: number) => groupLink(groupId, lastChannels.map, channelIds);
@@ -103,6 +149,7 @@
 		{@const base = `/groups/${group.id}`}
 		<a
 			href={tabHref(group.id)}
+			{@attach withContextMenu(group.name, () => tabMenu(group))}
 			class="tab"
 			class:active={isActive(base)}
 			class:dragging={dragIndex === i}

@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import { isDeletedHandle } from '#lib/handle.ts';
+	import { personContextMenu } from '#lib/context-menu.svelte.ts';
 	import Landing from '#lib/components/Landing.svelte';
 	import PointList from '#lib/components/PointList.svelte';
 	import { FEATURES, INTRO, PRIVACY } from '#lib/about.ts';
@@ -50,7 +51,7 @@
 				<ul class="conversations">
 					{#each data.conversations as convo (convo.user.id)}
 						<li>
-							<a href="/dm/{convo.user.id}">
+							<a href="/dm/{convo.user.id}" {@attach personContextMenu(convo.user, data.user?.id)}>
 								<Avatar user={convo.user} size={36} />
 								<span class="convo-text">
 								<span class="convo-head">

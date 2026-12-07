@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { confirmSubmit, removeMemberMessage } from './confirm';
+import { confirmSubmit, leaveGroupMessage, removeMemberMessage } from './confirm';
+
+describe('leaveGroupMessage', () => {
+	it('names the group and says how to come back', () => {
+		expect(leaveGroupMessage('Crew')).toBe("Leave Crew? You'll need a new invite to come back.");
+	});
+});
 
 describe('removeMemberMessage', () => {
 	it('names the person and the group, and says what removal does', () => {

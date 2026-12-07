@@ -3,9 +3,10 @@
 	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
+	import { personContextMenu } from '#lib/context-menu.svelte.ts';
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
-	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
+	import { confirmSubmit, leaveGroupMessage, removeMemberMessage } from '#lib/confirm.ts';
 	import { formatTimeUntil } from '#lib/format.ts';
 	import { DEFAULT_EXPIRY_MS, EXPIRY_CHOICES, MAX_USES_CHOICES, choiceValue } from '#lib/invite-options.ts';
 	import type { PageProps } from './$types';
@@ -96,7 +97,7 @@
 		<h2>Members ({data.members.length})</h2>
 		<ul class="member-list">
 			{#each data.members as m (m.id)}
-				<li>
+				<li {@attach personContextMenu(m, data.user?.id, true)}>
 					<Avatar user={m} size={28} />
 					<MemberMenu member={m} selfId={data.user?.id} />
 					<span class="muted">@{m.handle}</span>
@@ -126,6 +127,18 @@
 				<button class="destructive">Delete group</button>
 			</form>
 			{#if form?.action === 'deleteGroup' && form.error}<p class="error">{form.error}</p>{/if}
+		</section>
+	{:else}
+		<section class="danger">
+			<h2>Leave group</h2>
+			<p class="muted">
+				You'll stop seeing {data.group.name} and its channels. Invite links you made for it stop working. To come
+				back, you'll need a new invite.
+			</p>
+			<form method="POST" action="?/leaveGroup" use:enhance={confirmSubmit(leaveGroupMessage(data.group.name))}>
+				<button class="destructive">Leave group</button>
+			</form>
+			{#if form?.action === 'leaveGroup' && form.error}<p class="error">{form.error}</p>{/if}
 		</section>
 	{/if}
 </main>

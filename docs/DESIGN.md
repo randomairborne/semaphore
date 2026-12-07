@@ -166,6 +166,7 @@ Each migration runs in its own transaction. A database newer than the app refuse
 | Create/delete channels; toggle a channel's uploads | — | ✓ | — |
 | Remove members (not a ban; their own links are revoked) | — | ✓ | — |
 | Delete the group | — | ✓ | — |
+| Leave the group | ✓ | — (can delete it instead) | — |
 | Open a channel file | ✓ | ✓ | 404 |
 | Open a DM file | only the two people in that DM | | 404 |
 
@@ -181,7 +182,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
 | `/settings` | Profile picture, handle and display name; notification permission; own email; download your data; delete your account. Actions: `profile`, `avatar` (streaming upload), `removeAvatar`, `deleteAccount` |
 | `/settings/export` | Download everything held about you, as JSON (§6.13) |
-| `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
+| `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group (creator) or leave group (members). Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `leaveGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
 | `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
 | `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
@@ -199,6 +200,10 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - Creating a group makes the creator its owner and adds `#general`.
 - Channel names are slugs ("Off Topic" becomes `off-topic`).
 - Deleting a channel or group cascades through the database, and the route then deletes that channel's or group's files from disk, using the stored names the domain function returns.
+- **Leaving** (`leaveGroup`): from the group page (non-creators get a "Leave group" section) or by right-clicking the group's tab (§6.14).
+  - The creator can't leave; they can delete the group.
+  - Like removal, the invite links you made for it are revoked.
+  - A group with no creator (they deleted their account, §6.13) is deleted, with its files, once its last member leaves.
 - The creator can remove a member from the group page's member list or from a channel's members panel (the × beside each name). Both post to the group page's `removeMember` action, with the same confirmation (`removeMemberMessage`). The panel's form uses `confirmSubmit(…, { stay: true })`, so it reloads the channel instead of following SvelteKit's default of going to the action's page.
 
 ### 6.2 Direct messages
@@ -291,6 +296,17 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
 - **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
+
+### 6.14 Right-click menus
+- **The component:** one per page (`ContextMenu.svelte` in the root layout), opened through `context-menu.svelte.ts`. Any element gets a menu with `{@attach withContextMenu(label, () => items)}`.
+  - It opens at the pointer, kept on screen (`menuPosition`), or at the element when opened from the keyboard (Menu key / Shift+F10).
+  - ↑/↓ move between items. Escape, a click elsewhere, scrolling, resizing or navigating close it.
+  - With no items, the browser's own menu shows.
+- **Group tabs:** "Open X", and "Leave group…" (confirmed, then posted to `?/leaveGroup` with `deserialize`; you're taken home if you were in that group, and the tabs refresh). The creator sees a disabled note instead.
+- **People** (`personContextMenu`): "Message X", plus "Page X" where you share a group (channels and member lists).
+  - Attached to message authors' pictures and names (wrapped in a `display: contents` span, so layout is unchanged), member-list rows, the DM header, the DM sidebar and the welcome page's conversations.
+  - None for yourself or deleted accounts.
+- **Touch:** Android browsers fire `contextmenu` on a long press; iOS Safari doesn't, so on iPhones the tap menus (`MemberMenu`) and the group page remain the way in.
 
 ### 6.13 Deleting your account, and exporting your data (`account.ts`)
 - **Deleting (Settings, `deleteAccount` action):**
