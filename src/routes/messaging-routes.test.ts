@@ -332,22 +332,23 @@ describe('direct messages', () => {
 		expect(data.conversations.map((c) => c.user.id)).toEqual([bob.id]);
 	});
 
-	it('/dm?handle= opens that conversation; bad handles are a 404 / 400 page', async () => {
+	it('the sidebar’s @handle box opens that conversation', async () => {
 		const { alice, bob } = setup();
-		expect(await outcome(() => dmIndex.load(event({ user: alice, url: '/dm?handle=@BOB' })))).toEqual({
+		expect(await outcome(() => dmIndex.actions.open(event({ user: alice, request: formRequest('/dm?/open', { handle: '@BOB' }) })))).toEqual({
 			kind: 'redirect',
 			status: 303,
 			location: `/dm/${bob.id}`
 		});
-		expect(await outcome(() => dmIndex.load(event({ user: alice, url: '/dm?handle=nobody' })))).toMatchObject({
-			kind: 'error',
-			status: 404
-		});
-		expect(await outcome(() => dmIndex.load(event({ user: alice, url: '/dm?handle=alice' })))).toMatchObject({
-			kind: 'error',
-			status: 400
-		});
-		expect(await outcome(() => dmIndex.load(event({ user: alice, url: '/dm' })))).toEqual({ kind: 'ok', value: {} });
+	});
+
+	it('an unknown handle, or your own, is a small error that keeps what was typed (not an error page)', async () => {
+		const { alice } = setup();
+		const open = (handle: string) =>
+			outcome(() => dmIndex.actions.open(event({ user: alice, request: formRequest('/dm?/open', { handle }) })));
+		const unknown = await open('nobody');
+		expect(unknown).toMatchObject({ kind: 'fail', status: 404, data: { action: 'openDm', handle: 'nobody' } });
+		expect(failMessage(unknown)).toBe('No user called @nobody.');
+		expect(await open('alice')).toMatchObject({ kind: 'fail', status: 400, data: { action: 'openDm', handle: 'alice' } });
 	});
 
 	it('conversation loads both sides; unknown people are a 404', async () => {

@@ -1,19 +1,22 @@
-import { error, redirect } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import { findDmRecipient } from '#lib/server/chat.ts';
-import { ChatError } from '#lib/server/types.ts';
+import { failFrom, formString } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions } from './$types';
 
-/** `/dm` shows a placeholder; `/dm?handle=...` resolves the handle and opens that thread. */
-export const load: PageServerLoad = ({ url, locals }) => {
-	const handle = url.searchParams.get('handle');
-	if (handle === null) return {};
-	let userId: number;
-	try {
-		userId = findDmRecipient(getDb(), locals.user!.id, handle).id;
-	} catch (err) {
-		if (err instanceof ChatError) error(err.status, err.message);
-		throw err;
+export const actions: Actions = {
+	/**
+	 * From the DM sidebar's "@handle" box: open that conversation. An unknown handle (or your
+	 * own) is explained under the box, keeping what was typed, rather than showing an error page.
+	 */
+	open: async ({ request, locals }) => {
+		const handle = formString(await request.formData(), 'handle');
+		let userId: number;
+		try {
+			userId = findDmRecipient(getDb(), locals.user!.id, handle).id;
+		} catch (err) {
+			return failFrom(err, { action: 'openDm', handle });
+		}
+		redirect(303, `/dm/${userId}`);
 	}
-	redirect(303, `/dm/${userId}`);
 };

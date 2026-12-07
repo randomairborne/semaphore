@@ -184,7 +184,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/settings/export` | Download everything held about you, as JSON (§6.13) |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group (creator) or leave group (members). Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `leaveGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
 | `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
-| `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
+| `/dm`, `/dm/[userId]` | DM list, conversation. `/dm` action `open` (the sidebar's @handle box: an unknown handle is a small error under the box, never an error page). `/dm/[userId]` actions: `send` (streaming upload), `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
 | `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
 | `/avatars/[name]` | Serve someone's current profile picture to any logged-in user (§6.11) |
