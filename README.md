@@ -3,7 +3,8 @@
 A small SvelteKit 3 chat app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
 - Users register and log in with **email + password**. Passwords are hashed with scrypt, and sessions use httpOnly cookies.
-- Any user can create a **group**. Each new group gets a `#general` channel, and members can add more **channels**.
+- Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
+- The group's creator can add and delete **channels** (a group always keeps at least one) and delete the whole group.
 - Any group member can **invite** another user by email. The invite arrives as a **direct message** that the invitee can accept or decline.
 - New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
 
@@ -29,6 +30,8 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 | `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
 | `src/hooks.server.ts` | Session lookup and the auth guard |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
+
+SQLite tuning (WAL, `synchronous=NORMAL`, 64 MiB cache, 256 MiB mmap and others) is set in `PRAGMAS` in `src/lib/server/db.ts`.
 
 Domain logic lives in plain functions that take a `db`. Routes stay thin, and the rules can be unit-tested without a server.
 
