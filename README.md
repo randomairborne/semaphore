@@ -131,7 +131,15 @@ docker run -d --name semaphore -p 3000:3000 \
 
 - **The image has no built-in config; you must mount one** at `/etc/semaphore/config.toml`. Without one, the container prints where it looked and exits. Start from `docker/config.example.toml`, which already points `[database] path` under `/data`, `[backup] directory` at `/backups`, and `[server]` at port 3000 (the port the health check uses).
 - The database is in the `/data` volume and backups go to `/backups`.
-- The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
+- The container runs as the unprivileged `node` user (UID 1000).
+  - Named volumes (like `semaphore-data` above) take the image's ownership, so they just work.
+  - Host folders bind-mounted at `/data` or `/backups` (like `/mnt/backups/semaphore`) must be writable by UID 1000. Docker creates a missing host folder owned by root, which the container can't write to, and Semaphore then stops at startup naming the folder.
+  - Create the host folders first, or fix their owner:
+
+  ```sh
+  sudo mkdir -p /mnt/backups/semaphore
+  sudo chown -R 1000:1000 /mnt/backups/semaphore   # and any host folder you mount at /data
+  ```
 - Take a backup on demand with `docker exec semaphore npm run backup`.
 - Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Set `[server] origin` and `address_header` in your config (see above). The proxy must also pass WebSocket upgrades through to `/realtime` (see [Reverse proxy and live updates](#reverse-proxy-and-live-updates)).
 

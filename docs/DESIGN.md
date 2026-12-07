@@ -410,6 +410,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Docker:** a multi-stage build.
   - The build stage runs on `$BUILDPLATFORM`. There are no native modules, so it never needs emulation.
   - The runtime image is `node:26-alpine`, running as the `node` user with volumes `/data` and `/backups`. It has **no built-in config**: mount one at `/etc/semaphore/config.toml`, or it exits.
+  - It runs as UID 1000. Bind-mounted host folders Docker created are owned by root, and so aren't writable. So at startup the database, uploads and backup folders are each checked (`openDb`, `init`), and a problem stops the server with `unwritableFolderMessage`: the setting, folder, error code, the user it runs as, and the `chown` to fix it. Before this, the database case was a raw `EACCES` crash, and an unwritable backup folder only failed later, quietly.
   - It holds `build/` plus only the source files Node runs directly: `server.ts`, `scripts/backup.ts` and what they import, copied one by one. A missed import crashes the container at startup with `ERR_MODULE_NOT_FOUND` (it happened with `src/lib/files.ts`), so `src/lib/dockerfile.test.ts` follows their imports and fails if the Dockerfile doesn't copy one.
   - The health check probes `127.0.0.1:3000/`, so keep port 3000.
 - **CI** (`.github/workflows/docker.yml`): runs the tests and type-check, then builds `linux/amd64` and `linux/arm64` and pushes to `ghcr.io/randomairborne/semaphore`.

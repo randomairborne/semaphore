@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { MIGRATIONS, PRAGMAS, SCHEMA_VERSION, migrate, openDb, transaction } from './db';
+import { MIGRATIONS, PRAGMAS, SCHEMA_VERSION, migrate, openDb, transaction, unwritableFolderMessage } from './db';
 
 let dir: string | undefined;
 afterEach(() => {
@@ -41,6 +41,26 @@ describe('openDb', () => {
 		expect(() =>
 			db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)').run('x', 999, 0)
 		).toThrow();
+	});
+});
+
+describe('openDb folder problems', () => {
+	it('explains an unwritable database folder in terms an admin can act on', () => {
+		dir = mkdtempSync(join(tmpdir(), 'chat-perm-'));
+		const blocker = join(dir, 'file');
+		writeFileSync(blocker, 'x');
+		// A folder can't be created under a plain file, as a folder can't be under a root-owned mount.
+		expect(() => openDb(join(blocker, 'live', 'chat.db'))).toThrow(
+			/^\[database\] path: can't write to .*file\/live \(E\w+\)\. Semaphore runs as user \d+.*UID 1000.*chown/s
+		);
+	});
+
+	it('unwritableFolderMessage names the setting, folder, error and user', () => {
+		const message = unwritableFolderMessage('[backup] directory', '/backups', 'EACCES', 1000);
+		expect(message).toContain("[backup] directory: can't write to /backups (EACCES)");
+		expect(message).toContain('Semaphore runs as user 1000');
+		expect(message).toContain('sudo chown -R 1000:1000');
+		expect(unwritableFolderMessage('[x]', '/y', 'EACCES', null)).toContain('the user Semaphore runs as');
 	});
 });
 

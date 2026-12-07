@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type DB = DatabaseSync;
@@ -108,9 +108,37 @@ export const PRAGMAS: ReadonlyArray<readonly [string, string]> = [
 	['foreign_keys', 'ON']
 ];
 
+/**
+ * Why a folder Semaphore needs to write to isn't usable, in words an admin can act on: which
+ * setting, which folder, which user Semaphore runs as, and how to fix it. Used at startup for the
+ * database folder (permissions on a mounted Docker volume are the usual cause).
+ */
+export function unwritableFolderMessage(
+	setting: string,
+	folder: string,
+	code: string,
+	uid: number | null = process.getuid?.() ?? null
+): string {
+	const who = uid === null ? 'the user Semaphore runs as' : `user ${uid}`;
+	return (
+		`${setting}: can't write to ${folder} (${code}). Semaphore runs as ${who}, which needs to be able to create files there. ` +
+		`In Docker the container runs as the "node" user (UID 1000): make the host folder you mounted writable for it, ` +
+		`e.g. \`sudo chown -R 1000:1000 /path/on/host\`. Or point ${setting} in config.toml somewhere writable.`
+	);
+}
+
 /** Open (creating if needed) a SQLite database and apply the schema. Pass ':memory:' for tests. */
 export function openDb(path: string): DB {
-	if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+	if (path !== ':memory:') {
+		const folder = dirname(path);
+		try {
+			mkdirSync(folder, { recursive: true });
+			accessSync(folder, constants.W_OK);
+		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code ?? String(err);
+			throw new Error(unwritableFolderMessage('[database] path', folder, code), { cause: err });
+		}
+	}
 	const db = new DatabaseSync(path);
 	for (const [name, value] of PRAGMAS) db.exec(`PRAGMA ${name} = ${value};`);
 	migrate(db);

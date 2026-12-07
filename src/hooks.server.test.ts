@@ -113,7 +113,16 @@ describe('init', () => {
 
 	it('fails loudly, naming the setting, when the uploads folder is unusable', () => {
 		unusableUploadsFolder();
-		expect(() => init()).toThrow(/\[uploads\] can't write to .*Set \[uploads\] directory/);
+		expect(() => init()).toThrow(/\[uploads\] directory: can't write to .*chown.*\[uploads\] enabled = false/s);
+	});
+
+	it('fails loudly at startup when the backup folder is unusable (not at the first backup)', () => {
+		const config = unusableUploadsFolder();
+		config.uploads.enabled = false;
+		config.backup.enabled = true;
+		config.backup.directory = config.uploads.directory; // under a plain file: can't be created
+		expect(() => init()).toThrow(/\[backup\] directory: can't write to .*\[backup\] enabled = false/s);
+		expect(startBackupSchedule).not.toHaveBeenCalled();
 	});
 
 	it('does not need the uploads folder when uploads are disabled', () => {

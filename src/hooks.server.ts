@@ -3,6 +3,7 @@ import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { building, dev } from '$app/env';
 import { SESSION_COOKIE, validateSession } from '#lib/server/auth.ts';
 import { startBackupSchedule } from '#lib/server/backup.ts';
+import { unwritableFolderMessage } from '#lib/server/db.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { socketOrigin, startRealtime } from '#lib/server/realtime.ts';
 import { accessRedirect } from '#lib/server/routing.ts';
@@ -23,9 +24,10 @@ export const init: ServerInit = () => {
 			mkdirSync(uploads.directory, { recursive: true });
 			accessSync(uploads.directory, constants.W_OK);
 		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code ?? String(err);
 			throw new Error(
-				`[uploads] can't write to ${uploads.directory} (${(err as NodeJS.ErrnoException).code ?? err}). ` +
-					'Set [uploads] directory in config.toml to a writable folder, or set [uploads] enabled = false.'
+				`${unwritableFolderMessage('[uploads] directory', uploads.directory, code)} Or set [uploads] enabled = false.`,
+				{ cause: err }
 			);
 		}
 		console.info(`[uploads] up to ${formatBytes(uploads.maxFileBytes)} per file, stored in ${uploads.directory}`);
@@ -39,6 +41,17 @@ export const init: ServerInit = () => {
 	startRealtime({ getDb, origin: socketOrigin(config.server.origin, dev) });
 	if (config.backup.enabled) {
 		const { directory, intervalHours, keep } = config.backup;
+		// Checked now, so an unwritable backup folder stops startup instead of failing quietly later.
+		try {
+			mkdirSync(directory, { recursive: true });
+			accessSync(directory, constants.W_OK);
+		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code ?? String(err);
+			throw new Error(
+				`${unwritableFolderMessage('[backup] directory', directory, code)} Or set [backup] enabled = false.`,
+				{ cause: err }
+			);
+		}
 		console.info(`[backup] every ${intervalHours}h to ${directory}, keeping ${keep || 'all'}`);
 		startBackupSchedule(getDb, config.backup);
 	} else {
