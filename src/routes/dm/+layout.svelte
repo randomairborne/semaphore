@@ -3,6 +3,7 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import DrawerScrim from '#lib/components/DrawerScrim.svelte';
 	import { DRAWER_IDS } from '#lib/drawer.ts';
+	import { isDeletedHandle } from '#lib/handle.ts';
 	import { drawer } from '#lib/drawer.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -20,7 +21,7 @@
 				{@const href = `/dm/${convo.user.id}`}
 				<li>
 					<a {href} class="with-avatar" class:active={page.url.pathname === href}
-						><Avatar user={convo.user} size={22} /><span class="name">{convo.user.displayName} <span class="handle">@{convo.user.handle}</span></span></a
+						><Avatar user={convo.user} size={22} /><span class="name">{convo.user.displayName} {#if !isDeletedHandle(convo.user.handle)}<span class="handle">@{convo.user.handle}</span>{/if}</span></a
 					>
 				</li>
 			{:else}

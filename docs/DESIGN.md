@@ -100,7 +100,7 @@ SQLite, accessed with `node:sqlite` `DatabaseSync`. The connection tuning in `PR
 
 | Table | Columns (`?` = nullable) | Notes |
 | --- | --- | --- |
-| `users` | id, email (unique, NOCASE), handle (unique, NOCASE), display_name, password_hash, created_at, avatar_name? (unique), avatar_type? | `email` is private (§1). `password_hash` is PHC Argon2id, or legacy `saltHex:hashHex` scrypt. `avatar_name` is the profile picture's stored file (§6.11) |
+| `users` | id, email (unique, NOCASE), handle (unique, NOCASE), display_name, password_hash, created_at, avatar_name? (unique), avatar_type?, deleted_at? | `email` is private (§1). `password_hash` is PHC Argon2id, or legacy `saltHex:hashHex` scrypt. `avatar_name` is the profile picture's stored file (§6.11). A deleted account's row stays, scrubbed, with `deleted_at` set (§6.13) |
 | `sessions` | id, user_id, expires_at | `id` = SHA-256 of the cookie token; 30-day expiry |
 | `groups` | id (AUTOINCREMENT), name, owner_id, created_at | The owner is the "group creator" |
 | `group_members` | group_id, user_id, role (`owner`/`member`), joined_at, position? | PK (group_id, user_id). `position` is that user's tab order (NULL = unarranged) |
@@ -124,8 +124,9 @@ AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (gro
 | 4 | `attachments` rebuilt so a file can belong to a DM (`direct_message_id`), with the one-owner CHECK |
 | 5 | `group_members.position` (per-user tab order) |
 | 6 | `users.avatar_name` and `avatar_type` (profile pictures), with a unique index on `avatar_name` |
+| 7 | `users.deleted_at` (deleted accounts) |
 
-Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 7.**
+Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 8.**
 
 ---
 
@@ -178,7 +179,8 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | --- | --- |
 | `/` | Landing page (guest) / welcome page (member): their direct messages, a "message @handle" form, and About. Actions `createGroup` and `openInvite` (both used by the + dialog), `startDm` |
 | `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
-| `/settings` | Profile picture, handle and display name; notification permission; shows own email. Actions: `profile`, `avatar` (streaming upload), `removeAvatar` |
+| `/settings` | Profile picture, handle and display name; notification permission; own email; download your data; delete your account. Actions: `profile`, `avatar` (streaming upload), `removeAvatar`, `deleteAccount` |
+| `/settings/export` | Download everything held about you, as JSON (§6.13) |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
 | `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
 | `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
@@ -289,6 +291,22 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
 - **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
+
+### 6.13 Deleting your account, and exporting your data (`account.ts`)
+- **Deleting (Settings, `deleteAccount` action):**
+  - The password is re-checked through `attemptLogin`, so the login lockouts apply and it can't be used to guess passwords. Then a confirmation.
+  - **The owner's choices:** messages stay, shown as "Deleted user"; groups they created carry on with **no owner**, so nobody can manage channels there any more.
+  - So the user row stays, scrubbed:
+    - email becomes `deleted-<id>@deleted.invalid`, and handle becomes `~deleted-<id>`, which no real handle can match, so it can't be registered, found or mentioned (`isDeletedHandle`);
+    - the name becomes "Deleted user", the password hash `!` (never verifies), the picture is removed and its file deleted, and `deleted_at` is set.
+  - The original email and handle are free again.
+  - **Also removed:** all sessions (sockets close at the next heartbeat), all memberships, and mentions of them. Their pending invites are declined and their invite links revoked.
+  - A group left with no members at all is deleted (with its files), as nobody could reach it again.
+  - **Afterwards:** handle lookups skip deleted accounts (`findPublicUserByHandle`), so they can't be messaged or invited. Sending a DM to one is a 410. Their old DM threads stay readable to the other person, with no message box, and their handle is never shown.
+- **Exporting (`/settings/export`):**
+  - A JSON download (`semaphore-<handle>-<date>.json`) with their account (including their own email), profile picture (base64), groups and roles, channel messages, all their DM conversations (both directions), invites sent and received, invite links, mentions of them, and session expiries.
+  - Other people appear only as id, handle and display name. No password hashes or session tokens.
+  - Attached files are listed with their `/files/<id>` links rather than embedded.
 
 ### 6.12 Paging
 - **Starting a page:**

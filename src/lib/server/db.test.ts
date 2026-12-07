@@ -199,6 +199,18 @@ describe('migrations', () => {
 		expect(() => db.exec("UPDATE users SET avatar_name = 'same' WHERE id = 2")).toThrow(/UNIQUE/);
 	});
 
+	it('adds deleted_at in migration 7; existing accounts are not deleted', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		for (const m of MIGRATIONS.slice(0, 6)) m(db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			PRAGMA user_version = 6;
+		`);
+		migrate(db);
+		expect(db.prepare('SELECT id, deleted_at FROM users').all()).toEqual([{ id: 1, deleted_at: null }]);
+	});
+
 	it('upgrades a pre-versioning (v0) database without losing data', () => {
 		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
 		const path = join(dir, 'legacy.db');

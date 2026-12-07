@@ -8,6 +8,7 @@
 	import type { SubmitFunction } from '$app/forms';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import { shrinkAvatar } from '#lib/avatar-resize.ts';
+	import { confirmSubmit } from '#lib/confirm.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -109,4 +110,39 @@
 	<h2>Email</h2>
 	<p>{user.email}</p>
 	<p class="muted">Used only to log in. It's never shown to anyone else.</p>
+
+	<h2>Your data</h2>
+	<p class="muted">
+		Download everything Semaphore holds about you as a JSON file: your account, groups, messages, direct
+		messages, invites and mentions. Files you attached are listed with links.
+	</p>
+	<a class="button" href="/settings/export" download>Download my data</a>
+
+	<section class="danger" aria-labelledby="delete-account-heading">
+		<h2 id="delete-account-heading">Delete account</h2>
+		<p class="muted">
+			Your email, handle, name, password and profile picture are erased, and you leave every group. Messages
+			you've sent stay, shown as "Deleted user". Groups you created carry on without an owner. This can't be
+			undone.
+		</p>
+		<form
+			method="POST"
+			action="?/deleteAccount"
+			class="row"
+			use:enhance={confirmSubmit(
+				'Delete your account for good? You’ll be logged out, your profile is erased, and your messages will show as “Deleted user”.'
+			)}
+		>
+			<input
+				type="password"
+				name="password"
+				required
+				autocomplete="current-password"
+				placeholder="Your password"
+				aria-label="Your password, to confirm"
+			/>
+			<button class="destructive">Delete my account</button>
+		</form>
+		{#if formError('deleteAccount')}<p class="error" role="alert">{formError('deleteAccount')}</p>{/if}
+	</section>
 </main>

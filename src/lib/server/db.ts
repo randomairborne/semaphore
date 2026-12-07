@@ -207,7 +207,11 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 			ALTER TABLE users ADD COLUMN avatar_name TEXT;
 			ALTER TABLE users ADD COLUMN avatar_type TEXT;
 			CREATE UNIQUE INDEX users_by_avatar ON users (avatar_name);
-		`)
+		`),
+
+	// 7: deleted accounts. The row stays (so their messages remain, as "Deleted user") but is
+	//    scrubbed; deleted_at marks it so it can't be messaged, invited or found.
+	(db) => db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER;')
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

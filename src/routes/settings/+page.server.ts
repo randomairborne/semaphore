@@ -1,7 +1,10 @@
-import { updateProfile } from '#lib/server/auth.ts';
+import { fail, redirect } from '@sveltejs/kit';
+import { deleteAccount } from '#lib/server/account.ts';
+import { SESSION_COOKIE, updateProfile } from '#lib/server/auth.ts';
+import { attemptLogin } from '#lib/server/login.ts';
 import { MAX_AVATAR_BYTES, removeAvatar, setAvatar } from '#lib/server/avatars.ts';
 import { failFrom, formString } from '#lib/server/http.ts';
-import { getConfig, getDb } from '#lib/server/instance.ts';
+import { getConfig, getDb, getLoginLimiters } from '#lib/server/instance.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
 import { ChatError } from '#lib/server/types.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
@@ -53,5 +56,28 @@ export const actions: Actions = {
 		const previous = removeAvatar(getDb(), locals.user!.id);
 		if (previous) removeStoredFiles(getConfig().uploads.directory, [previous]);
 		return { action: 'removeAvatar' as const };
+	},
+
+	/**
+	 * Delete the account, after re-checking the password (through the login limiter, so this can't
+	 * be used to guess it). Their messages stay as "Deleted user"; see account.ts.
+	 */
+	deleteAccount: async ({ request, locals, cookies, getClientAddress }) => {
+		const user = locals.user!;
+		const password = formString(await request.formData(), 'password');
+		const check = await attemptLogin(getDb(), getLoginLimiters(), { email: user.email, password, address: getClientAddress() });
+		if (!check.ok || check.account.id !== user.id) {
+			const error = check.ok || check.status === 400 ? 'That password isn’t right.' : check.error;
+			return fail(check.ok ? 400 : check.status, { action: 'deleteAccount' as const, error });
+		}
+		let files: string[];
+		try {
+			files = deleteAccount(getDb(), user.id);
+		} catch (err) {
+			return failFrom(err, { action: 'deleteAccount' });
+		}
+		removeStoredFiles(getConfig().uploads.directory, files);
+		cookies.delete(SESSION_COOKIE, { path: '/' });
+		redirect(303, '/?deleted=1');
 	}
 };

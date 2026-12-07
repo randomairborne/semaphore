@@ -232,9 +232,10 @@ export function updateProfile(
 
 const PUBLIC_COLUMNS = 'id, handle, display_name AS displayName, avatar_name AS avatar';
 
+/** By handle; deleted accounts can't be found this way (to message, invite or mention them). */
 export function findPublicUserByHandle(db: DB, handle: string): PublicUser | null {
 	const row = db
-		.prepare(`SELECT ${PUBLIC_COLUMNS} FROM users WHERE handle = ?`)
+		.prepare(`SELECT ${PUBLIC_COLUMNS} FROM users WHERE handle = ? AND deleted_at IS NULL`)
 		.get(normalizeHandle(handle)) as PublicUser | undefined;
 	return row ? { ...row } : null;
 }

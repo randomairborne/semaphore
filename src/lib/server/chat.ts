@@ -558,6 +558,10 @@ export function sendDirectMessage(
 	files: StoredUpload[] = []
 ): number {
 	requireOtherUser(db, senderId, recipientId);
+	// Their old conversation stays readable, but a deleted account can't receive anything new.
+	if (db.prepare('SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL').get(recipientId)) {
+		throw new ChatError(410, 'This account has been deleted, so it can’t receive messages.');
+	}
 	checkFileCount(files);
 	const text = validateMessageBody(body, files.length > 0);
 	return transaction(db, () => {

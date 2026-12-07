@@ -13,6 +13,7 @@ import * as logout from './logout/+page.server';
 import * as register from './register/+page.server';
 import * as settings from './settings/+page.server';
 import * as avatar from './avatars/[name]/+server';
+import * as exportRoute from './settings/export/+server';
 
 vi.mock('$app/env', () => ({ dev: false, building: false }));
 vi.mock('#lib/server/instance.ts', () => import('#lib/server/test-instance.ts'));
@@ -241,6 +242,56 @@ describe('profile pictures (settings + /avatars)', () => {
 		await upload(ada, new File([PNG], 'me.png'));
 		rmSync(join(getConfig().uploads.directory, avatarOf(ada.id)!));
 		expect(await serve(ada, avatarOf(ada.id)!)).toMatchObject({ kind: 'error', status: 404 });
+	});
+});
+
+describe('deleting your account and downloading your data', () => {
+	const remove = (user: ReturnType<typeof makeUser>, password: string, cookies = fakeCookies()) =>
+		outcome(() => settings.actions.deleteAccount(event({ user, cookies, request: formRequest('/settings?/deleteAccount', { password }) })));
+
+	it('deletes the account with the right password, logs out, and lands on the home page', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const token = createSession(getDb(), ada.id);
+		const cookies = fakeCookies({ [SESSION_COOKIE]: token });
+		expect(await remove(ada, TEST_PASSWORD, cookies)).toEqual({ kind: 'redirect', status: 303, location: '/?deleted=1' });
+		expect(cookies.calls).toEqual([{ op: 'delete', name: SESSION_COOKIE, options: { path: '/' } }]);
+		expect(validateSession(getDb(), token)).toBeNull();
+		expect(findPublicUserById(getDb(), ada.id)?.displayName).toBe('Deleted user');
+	});
+
+	it('removes their profile picture file', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+		const body = new FormData();
+		body.append('avatar', new File([PNG], 'me.png'));
+		await settings.actions.avatar(event({ user: ada, request: new Request(`${ORIGIN}/settings?/avatar`, { method: 'POST', body, headers: { origin: ORIGIN } }) }));
+		expect(readdirSync(getConfig().uploads.directory)).toHaveLength(1);
+		await remove(ada, TEST_PASSWORD);
+		expect(readdirSync(getConfig().uploads.directory)).toEqual([]);
+	});
+
+	it('refuses a wrong password, keeping the account', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const result = await remove(ada, 'not-my-password');
+		expect(result).toMatchObject({ kind: 'fail', status: 400, data: { action: 'deleteAccount' } });
+		expect(failMessage(result)).toMatch(/password isn’t right/);
+		expect(findPublicUserById(getDb(), ada.id)?.handle).toBe('ada');
+	});
+
+	it('locks out after repeated wrong passwords, like logging in (so it can’t be used to guess)', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		for (let i = 0; i < 5; i++) await remove(ada, 'wrong-guess');
+		expect(await remove(ada, TEST_PASSWORD)).toMatchObject({ kind: 'fail', status: 429 });
+		expect(findPublicUserById(getDb(), ada.id)?.handle).toBe('ada');
+	});
+
+	it('downloads your data as a JSON file named for you', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const res = (await okValue(() => exportRoute.GET(event({ user: ada })))) as Response;
+		expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+		expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="semaphore-ada-\d{4}-\d\d-\d\d\.json"$/);
+		expect(res.headers.get('cache-control')).toBe('no-store');
+		expect(await res.json()).toMatchObject({ format: 'semaphore-account-export', account: { email: 'ada@example.com', handle: 'ada' } });
 	});
 });
 

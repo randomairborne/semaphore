@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import { isDeletedHandle } from '#lib/handle.ts';
 	import Landing from '#lib/components/Landing.svelte';
 	import PointList from '#lib/components/PointList.svelte';
 	import { FEATURES, INTRO, PRIVACY } from '#lib/about.ts';
@@ -26,6 +28,9 @@
 </svelte:head>
 
 {#if !data.user}
+	{#if page.url.searchParams.has('deleted')}
+		<p class="account-deleted" role="status">Your account has been deleted.</p>
+	{/if}
 	<Landing organization={data.organization} />
 {:else}
 	<main class="padded">
@@ -50,7 +55,7 @@
 								<span class="convo-text">
 								<span class="convo-head">
 									<strong>{convo.user.displayName}</strong>
-									<span class="handle">@{convo.user.handle}</span>
+									{#if !isDeletedHandle(convo.user.handle)}<span class="handle">@{convo.user.handle}</span>{/if}
 									<time>{formatTime(convo.lastMessageAt)}</time>
 								</span>
 								<span class="convo-preview">{convo.lastMessage.fromMe && !convo.lastMessage.invite ? 'You: ' : ''}{convo.lastMessage.preview}</span>

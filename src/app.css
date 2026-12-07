@@ -225,6 +225,10 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .dialog label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
 .dialog .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+/* account deletion: the note on the landing page, and a conversation with a deleted account */
+.account-deleted { max-width: 68rem; margin: 1rem auto 0; padding: 0.7rem 1rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.conversation-closed { margin: 0; padding: 0.9rem var(--chat-pad); border-top: 1px solid var(--border); background: var(--panel); }
+
 /* member name that opens a menu: send a message, or page them */
 .member-menu { position: relative; min-width: 0; }
 .member-menu summary { list-style: none; cursor: pointer; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; }

@@ -8,9 +8,12 @@
 	import { isDirectMessageWith, mergeById } from '#lib/realtime-events.ts';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
+	import { isDeletedHandle } from '#lib/handle.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	// Their messages stay readable after they delete their account, but nothing new can be sent.
+	const otherDeleted = $derived(isDeletedHandle(data.other.handle));
 
 	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
 	let live = $state<PageProps['data']['messages']>([]);
@@ -29,7 +32,7 @@
 <div class="chat">
 	<header class="chat-header">
 		<Avatar user={data.other} size={28} />
-		<h1>{data.other.displayName} <span class="handle">@{data.other.handle}</span></h1>
+		<h1>{data.other.displayName} {#if !otherDeleted}<span class="handle">@{data.other.handle}</span>{/if}</h1>
 		<DrawerToggle name="conversations" label="Chats" />
 	</header>
 
@@ -68,10 +71,14 @@
 		{/each}
 	</ol>
 
-	<MessageComposer
-		placeholder="Direct message {data.other.displayName}"
-		error={form?.action === 'send' ? form.error : undefined}
-		files={data.uploads.serverEnabled ? { maxBytes: data.uploads.maxFileBytes } : null}
-	/>
+	{#if otherDeleted}
+		<p class="muted conversation-closed">This account has been deleted, so it can’t receive messages.</p>
+	{:else}
+		<MessageComposer
+			placeholder="Direct message {data.other.displayName}"
+			error={form?.action === 'send' ? form.error : undefined}
+			files={data.uploads.serverEnabled ? { maxBytes: data.uploads.maxFileBytes } : null}
+		/>
+	{/if}
 	{#if form?.action === 'respond' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 </div>
