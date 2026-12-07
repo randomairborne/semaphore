@@ -103,7 +103,7 @@
 					</button>
 				{/if}
 				<a href="/dm" class="tab" class:active={isActive('/dm')}>
-					Messages
+					Direct messages
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
 				</a>
 				<a href="/settings" class="who" class:active={isActive('/settings')} title="Profile settings">

@@ -58,7 +58,7 @@ export const FEATURES: Point[] = [
 		title: 'Groups and channels',
 		body: 'Anyone can start a group. Its creator organizes it into channels and manages who belongs.'
 	},
-	{ title: 'Direct messages', body: 'Message anyone on your server by their @handle.' },
+	{ title: 'Direct messages', body: 'Direct message anyone on your server by their @handle.' },
 	{
 		title: 'Invites you control',
 		body: 'Invite by @handle, or share a link that expires when you choose and stops after a set number of uses. Revoke a link at any time.'

@@ -72,7 +72,9 @@ button.icon:hover { color: var(--error); }
 .channel-item form { opacity: 0; }
 .channel-item:hover form, .channel-item form:focus-within { opacity: 1; }
 .sidebar-form { margin-top: 0.6rem; }
-.sidebar-form input { width: 100%; font-size: 0.85rem; }
+.sidebar-form .row { gap: 0.35rem; }
+.sidebar-form input { flex: 1; min-width: 0; font-size: 0.85rem; }
+.sidebar-form button { padding: 0.4rem 0.7rem; font-size: 0.85rem; }
 .main { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 
 /* group overview */

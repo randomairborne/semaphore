@@ -17,7 +17,10 @@
 			{/each}
 		</ul>
 		<form method="GET" action="/dm" class="sidebar-form">
-			<input name="handle" placeholder="Message @handle…" required aria-label="Start a conversation by handle" />
+			<div class="row">
+				<input name="handle" placeholder="Direct message @handle…" required aria-label="Start a conversation by handle" />
+				<button>Open</button>
+			</div>
 		</form>
 	</nav>
 	<div class="main">{@render children()}</div>

@@ -48,7 +48,7 @@
 	</ol>
 
 	<MessageComposer
-		placeholder="Message {data.other.displayName}"
+		placeholder="Direct message {data.other.displayName}"
 		error={form?.action === 'send' ? form.error : undefined}
 		files={data.uploads.serverEnabled ? { maxBytes: data.uploads.maxFileBytes } : null}
 	/>

@@ -21,14 +21,14 @@
 		{#if data.groups.length}
 			<p class="muted">Pick a group from the tabs above, or create a new one with the + button.</p>
 		{:else}
-			<p class="muted">You're not in any groups yet. Create one, or wait for an invite under <a href="/dm">Messages</a>.</p>
+			<p class="muted">You're not in any groups yet. Create one, or wait for an invite under <a href="/dm">Direct messages</a>.</p>
 			<button commandfor="new-group-dialog" command="show-modal">Create a group</button>
 		{/if}
 		<!-- Only reached when JavaScript is off: the dialog's form then posts here directly. -->
 		{#if form?.action === 'createGroup' && form.error}<p class="error" role="alert">{form.error}</p>{/if}
 
 		<section>
-			<h2><label for="dm-handle">Message someone</label></h2>
+			<h2><label for="dm-handle">Direct message someone</label></h2>
 			<form method="POST" action="?/startDm" use:enhance={() => ({ update }) => update({ reset: false })} class="row">
 				<input
 					id="dm-handle"
@@ -40,7 +40,7 @@
 					aria-invalid={dmError ? 'true' : undefined}
 					aria-describedby={dmError ? 'dm-handle-error' : undefined}
 				/>
-				<button>Message</button>
+				<button>Direct message</button>
 			</form>
 			{#if dmError}<p id="dm-handle-error" class="error" role="alert">{dmError}</p>{/if}
 		</section>
