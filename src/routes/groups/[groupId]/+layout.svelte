@@ -36,12 +36,18 @@
 			{/each}
 		</ul>
 
+		{#if sidebarError && page.form?.action === 'deleteChannel'}<p class="error small">{sidebarError}</p>{/if}
+
 		{#if data.isOwner}
-			<form method="POST" action="{groupHref}?/createChannel" use:enhance class="sidebar-form">
-				<input name="name" placeholder="+ Add channel" maxlength="32" required aria-label="New channel name" />
+			<form method="POST" action="{groupHref}?/createChannel" use:enhance class="sidebar-footer">
+				<label for="new-channel-name">New channel</label>
+				<div class="row">
+					<input id="new-channel-name" name="name" placeholder="e.g. off-topic" maxlength="32" required />
+					<button>Add</button>
+				</div>
+				{#if sidebarError && page.form?.action === 'createChannel'}<p class="error small" role="alert">{sidebarError}</p>{/if}
 			</form>
 		{/if}
-		{#if sidebarError}<p class="error small">{sidebarError}</p>{/if}
 	</nav>
 	<div class="main">{@render children()}</div>
 </div>

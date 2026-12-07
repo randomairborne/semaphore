@@ -2,7 +2,8 @@
 	import { HANDLE_INPUT_PATTERN } from '#lib/handle.ts';
 	import Logo from '#lib/components/Logo.svelte';
 	import type { PageProps } from './$types';
-	let { form }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+	const query = $derived(data.invite ? `?invite=${data.invite.token}` : '');
 </script>
 
 <svelte:head><title>Register · Semaphore</title></svelte:head>
@@ -10,7 +11,16 @@
 <main class="auth">
 	<div class="auth-brand"><Logo size={44} title={null} /><span>Semaphore</span></div>
 	<h1>Create an account</h1>
+	{#if data.invite?.preview}
+		<p class="invite-banner">
+			<strong>{data.invite.preview.inviter.displayName}</strong> invited you to join
+			<strong>{data.invite.preview.groupName}</strong>. Create an account to join.
+		</p>
+	{:else if data.invite}
+		<p class="invite-banner muted">That invite link is invalid or has expired. You can still sign up.</p>
+	{/if}
 	<form method="POST">
+		{#if data.invite}<input type="hidden" name="invite" value={data.invite.token} />{/if}
 		<label>
 			Email <input name="email" type="email" autocomplete="email" required value={form?.email ?? ''} />
 			<small class="muted">Only used to log in. Nobody else can see it.</small>
@@ -25,5 +35,5 @@
 		{#if form?.error}<p class="error">{form.error}</p>{/if}
 		<button>Register</button>
 	</form>
-	<p>Have an account? <a href="/login">Log in</a></p>
+	<p>Have an account? <a href="/login{query}">Log in</a></p>
 </main>

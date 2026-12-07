@@ -2,8 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, validateSession } from '#lib/server/auth.ts';
 import { getDb } from '#lib/server/instance.ts';
-
-const PUBLIC_PATHS = ['/login', '/register'];
+import { accessRedirect } from '#lib/server/routing.ts';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE) ?? null;
@@ -13,9 +12,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = user;
 	event.locals.sessionToken = user ? token : null;
 
-	const isPublic = PUBLIC_PATHS.some((p) => event.url.pathname.startsWith(p));
-	if (!user && !isPublic) redirect(303, '/login');
-	if (user && isPublic) redirect(303, '/');
+	const target = accessRedirect(event.url.pathname, !!user, event.url.searchParams.get('invite'));
+	if (target) redirect(303, target);
 
 	return resolve(event);
 };

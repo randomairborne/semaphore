@@ -2,9 +2,31 @@ import { redirect } from '@sveltejs/kit';
 import { createChannel, deleteChannel, deleteGroup, inviteToGroup } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
-import type { Actions } from './$types';
+import { createInviteLink, listInviteLinks, revokeInviteLink } from '#lib/server/invite-links.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ params, locals }) => ({
+	inviteLinks: listInviteLinks(getDb(), locals.user!.id, parseId(params.groupId))
+});
 
 export const actions: Actions = {
+	createLink: ({ params, locals }) => {
+		try {
+			const { id } = createInviteLink(getDb(), locals.user!.id, parseId(params.groupId));
+			return { action: 'createLink' as const, newLinkId: id };
+		} catch (err) {
+			return failFrom(err, { action: 'createLink' });
+		}
+	},
+	revokeLink: async ({ request, params, locals }) => {
+		const linkId = Number(formString(await request.formData(), 'linkId'));
+		try {
+			revokeInviteLink(getDb(), locals.user!.id, parseId(params.groupId), linkId);
+		} catch (err) {
+			return failFrom(err, { action: 'revokeLink' });
+		}
+		return { action: 'revokeLink' as const };
+	},
 	createChannel: async ({ request, params, locals }) => {
 		const groupId = parseId(params.groupId);
 		const name = formString(await request.formData(), 'name');

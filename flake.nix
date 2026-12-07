@@ -28,7 +28,6 @@
             with pkgs;
             [
               claude-code
-              ollama
               nodejs_26
             ]
           );

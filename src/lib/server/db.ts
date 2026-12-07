@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS invites (
 	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
 );
 
+CREATE TABLE IF NOT EXISTS invite_links (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	token TEXT NOT NULL UNIQUE, -- random, URL-safe; the link is /invite/<token>
+	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+	created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+	expires_at INTEGER NOT NULL,
+	revoked_at INTEGER,
+	uses INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS invite_links_by_group ON invite_links (group_id);
+
 CREATE TABLE IF NOT EXISTS direct_messages (
 	id INTEGER PRIMARY KEY,
 	sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

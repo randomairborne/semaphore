@@ -8,6 +8,7 @@ Semaphore is a small SvelteKit 3 chat app backed by SQLite (Node's built-in `nod
 - Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
 - The group's creator can add and delete **channels** (a group always keeps at least one) and delete the whole group.
 - Any group member can **invite** another user by handle. The invite arrives as a **direct message** that the invitee can accept or decline.
+- Any member can create a shareable **invite link** (`/invite/<token>`). Links last 7 days, can be used any number of times, and can be revoked by their creator or the group creator. A visitor without an account is asked to sign up and lands in the group afterwards. A logged-in visitor is joined automatically.
 - New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
 
 ## Commands
@@ -31,7 +32,9 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 | `src/lib/components/Logo.svelte` | Semaphore logo (also `static/favicon.svg`) |
 | `src/lib/server/chat.ts` | Groups, channels, messages, DMs, invites, plus permission checks |
 | `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
-| `src/hooks.server.ts` | Session lookup and the auth guard |
+| `src/lib/server/invite-links.ts` | Invite links: create, preview, redeem, revoke |
+| `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
+| `src/hooks.server.ts` | Session lookup, then applies `routing.ts` |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
 
 SQLite tuning (WAL, `synchronous=NORMAL`, 64 MiB cache, 256 MiB mmap and others) is set in `PRAGMAS` in `src/lib/server/db.ts`.
