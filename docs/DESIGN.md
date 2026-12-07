@@ -404,6 +404,15 @@ One breakpoint, `max-width: 760px` (`NARROW_SCREEN` in `drawer.ts`; a test keeps
 - **Labels:** `.label-long` / `.label-short` swap wording ("File uploads" → "Files", "tabs above" → "tabs below"). The notification prompt becomes a bell, with its text kept for screen readers (`.collapse-label`).
 - **Fields use at least 16px text**, because iOS Safari zooms the page into any smaller field when it's focused.
 
+### 6.17 Light and dark mode
+The page follows the device's light/dark setting; there's no switch in the app.
+- `:root` in `app.css` sets `color-scheme: light dark`. Every colour that sits on a page surface is a custom property there, written `light-dark(light, dark)`. Rules use the tokens, never a literal.
+- **Two accent and error tokens.** `--accent` and `--error` are for text, borders and outlines, so they get lighter in dark mode. `--accent-bg` and `--error-bg` stay the same in both, because white text sits on them (buttons, badges).
+- **Always-dark surfaces keep literals:** the top bar, bottom tab bar, page alert, image viewer and the landing page's code block look the same in both schemes. The signal yellow (`--signal`, `#e9b949`) also stays the same.
+- `color-scheme` lets the browser theme scrollbars and native controls. Inputs, selects and dialogs still set `--panel` / `--text` explicitly, so they match the app.
+- `app.html` has one `theme-color` meta per scheme, matching `--topbar`.
+- `src/lib/theme.test.ts` checks text/surface token pairs for at least 4.5:1 contrast in both schemes, and that `theme-color` matches `--topbar`. In light mode, `--accent` on `--bg` and on `--accent-soft` falls short (about 4:1). That was true before dark mode existed, so those two pairs are checked only in dark mode.
+
 ---
 
 ## 7. Security notes (summary)
@@ -518,6 +527,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 | Image type sniffed from bytes; non-images forced to download | Prevents stored XSS through uploaded HTML/SVG |
 | Backups converted to rollback-journal mode | A WAL-mode copy left orphaned `-wal`/`-shm` files that pruning never removed (real bug, fixed) |
 | Own graceful shutdown instead of the adapter's | The adapter's handler waited on open WebSockets (up to 30 s, past Docker's 10 s SIGKILL), never closed the database or stopped backups, and ignored SIGQUIT |
+| Dark mode via `light-dark()` tokens, following the device only | Owner's request: no toggle, just match the system. One set of tokens in `:root`, so no duplicated `@media (prefers-color-scheme)` rules |
 | AUTOINCREMENT for URL-visible ids | Deleted channel ids were being reused, so stale links opened the wrong channel |
 
 ---

@@ -7,7 +7,9 @@
 		     (and so 100dvh) instead of covering the composer, where browsers support it. -->
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
-		<meta name="theme-color" content="#1f2330" />
+		<!-- matches --topbar in app.css for each colour scheme -->
+		<meta name="theme-color" media="(prefers-color-scheme: light)" content="#1f2330" />
+		<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101218" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
