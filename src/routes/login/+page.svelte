@@ -8,7 +8,7 @@
 <svelte:head><title>Log in · Semaphore</title></svelte:head>
 
 <main class="auth">
-	<div class="auth-brand"><Logo size={44} title={null} /><span>Semaphore</span></div>
+	<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>
 	<h1>Log in</h1>
 	{#if data.invite?.preview}
 		<p class="invite-banner">

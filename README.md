@@ -1,6 +1,6 @@
 # Semaphore
 
-Semaphore is a small SvelteKit 3 chat app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
+Semaphore is self-hosted team chat, meant to run on your own servers. There is no cloud version. It's a small SvelteKit 3 app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
 - Users register and log in with **email + password**. Passwords are hashed with scrypt, and sessions use httpOnly cookies.
 - Everyone picks a unique **@handle**, which they can change under Settings. Handles are how people find each other: invites and new DMs work by handle only.
@@ -42,6 +42,8 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
 
 SQLite tuning (WAL, `synchronous=NORMAL`, 64 MiB cache, 256 MiB mmap and others) is set in `PRAGMAS` in `src/lib/server/db.ts`.
+
+Logged-out visitors see a public landing page at `/`. Its text lives in `src/lib/about.ts` and must stay true of the code. `src/lib/no-third-parties.test.ts` fails if app code ever references an external host.
 
 Domain logic lives in plain functions that take a `db`. Routes stay thin, and the rules can be unit-tested without a server.
 

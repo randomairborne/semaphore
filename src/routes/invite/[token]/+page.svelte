@@ -19,14 +19,14 @@
 
 {#if !data.preview}
 	<main class={data.user ? 'padded' : 'auth'}>
-		{#if !data.user}<div class="auth-brand"><Logo size={44} title={null} /><span>Semaphore</span></div>{/if}
+		{#if !data.user}<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>{/if}
 		<h1>Invite not found</h1>
 		<p class="muted">This invite link is invalid, has expired or was revoked. Ask whoever sent it for a new one.</p>
 		<a href="/">Go to Semaphore</a>
 	</main>
 {:else if !data.user}
 	<main class="auth">
-		<div class="auth-brand"><Logo size={44} title={null} /><span>Semaphore</span></div>
+		<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>
 		<h1>Join {data.preview.groupName}</h1>
 		<p>
 			<strong>{data.preview.inviter.displayName}</strong>

@@ -1,4 +1,5 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
+import type { Account } from './types';
 import { ChatError } from './types';
 
 /** Parse a route param as a positive integer id, or 404. */
@@ -36,4 +37,10 @@ export function formString(data: FormData, key: string): string {
 export function safeRedirectPath(target: string, prefix: string, fallback: string): string {
 	if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return fallback;
 	return target === prefix || target.startsWith(`${prefix}/`) ? target : fallback;
+}
+
+/** For actions on pages guests can also see: the logged-in account, or a redirect to /login. */
+export function requireUser(user: Account | null): Account {
+	if (!user) redirect(303, '/login');
+	return user;
 }

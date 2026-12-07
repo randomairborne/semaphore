@@ -14,8 +14,12 @@ describe('afterAuthPath', () => {
 });
 
 describe('accessRedirect', () => {
+	it('shows the landing page at / to everyone', () => {
+		expect(accessRedirect('/', false, null)).toBeNull();
+		expect(accessRedirect('/', true, null)).toBeNull();
+	});
 	it('keeps the app behind login', () => {
-		expect(accessRedirect('/', false, null)).toBe('/login');
+		expect(accessRedirect('/settings', false, null)).toBe('/login');
 		expect(accessRedirect('/groups/1', false, null)).toBe('/login');
 		expect(accessRedirect('/groups/1', true, null)).toBeNull();
 	});

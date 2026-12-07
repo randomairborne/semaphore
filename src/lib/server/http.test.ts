@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isActionFailure, isHttpError } from '@sveltejs/kit';
-import { failFrom, formString, orError, parseId, safeRedirectPath } from './http';
+import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
+import { failFrom, formString, orError, parseId, requireUser, safeRedirectPath } from './http';
 import { ChatError } from './types';
 
 function catchErr(fn: () => unknown): unknown {
@@ -64,4 +64,15 @@ describe('safeRedirectPath', () => {
 		'falls back for %j',
 		(target) => expect(safeRedirectPath(target, prefix, '/x')).toBe('/x')
 	);
+});
+
+describe('requireUser', () => {
+	it('returns the account when logged in', () => {
+		const user = { id: 1, email: 'a@b.co', handle: 'a', displayName: 'A' };
+		expect(requireUser(user)).toBe(user);
+	});
+	it('redirects guests to /login', () => {
+		const e = catchErr(() => requireUser(null));
+		expect(isRedirect(e) && e.location).toBe('/login');
+	});
 });

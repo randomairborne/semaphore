@@ -14,12 +14,14 @@ export function afterAuthPath(invite: string | null | undefined): string {
 
 /**
  * Access policy for every request. Returns a path to redirect to, or null to continue.
+ * - / is open to everyone: guests see the public landing page, members their welcome page.
  * - /invite/* is open to everyone (logged-out visitors are prompted to sign up there).
  * - /api/* is never redirected; each endpoint returns 401 itself.
  * - /login and /register are for guests; logged-in users carrying an invite go to it.
  * - Everything else requires login.
  */
 export function accessRedirect(pathname: string, loggedIn: boolean, invite: string | null): string | null {
+	if (pathname === '/') return null;
 	if (OPEN.some((p) => under(pathname, p)) || API.some((p) => under(pathname, p))) return null;
 	const guestOnly = GUEST_ONLY.some((p) => under(pathname, p));
 	if (guestOnly) return loggedIn ? afterAuthPath(invite) : null;
