@@ -244,7 +244,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - Access is checked on every request.
   - Images (PNG, JPEG, GIF, WebP, AVIF) are recognised **from their bytes** and served inline.
   - MP3s are also recognised from their bytes (an ID3v2 tag, or an MPEG Layer III frame header; AAC and other layers don't match). They're served inline as `audio/mpeg` and shown with the browser's own `<audio controls>` player, with the file name as a download link.
-  - The type is decided once, at upload. MP3s uploaded before this was added are still recorded as plain files and stay download links.
+  - The type is decided once, at upload. MP3s uploaded before this was added are still recorded as plain files and stay download links. The owner chose not to re-check old uploads.
   - Everything else, including SVG and HTML, is served as `application/octet-stream` with `Content-Disposition: attachment`.
   - A single byte `Range` is honoured (206, or 416 when unsatisfiable; `parseRange`). Audio needs it to seek, and Safari won't play audio at all without it.
   - Every response also sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
