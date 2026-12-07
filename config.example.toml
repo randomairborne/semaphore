@@ -59,3 +59,16 @@ max_failures_per_account = 5
 # the same way. Behind a reverse proxy, every request comes from the proxy's IP unless
 # you set [server] address_header; if you can't, set this to 0. 0 turns this limit off.
 max_failures_per_address = 30
+
+[uploads]
+# Let people attach images and other files to channel messages. Group creators can also
+# turn uploads off for individual channels.
+enabled = true
+
+# Folder uploaded files are stored in (under random names). Not included in the SQLite
+# backups above: back this folder up separately.
+directory = "uploads"
+
+# Largest file accepted, in megabytes (fractions allowed, at most 1024). Files are held in
+# memory while uploading, so keep this reasonable.
+max_file_size_mb = 10

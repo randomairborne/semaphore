@@ -23,8 +23,17 @@ describe('parseConfig', () => {
 			server: { host: '0.0.0.0', port: 3000, origin: null, addressHeader: null, xffDepth: 1 },
 			database: { path: '/srv/semaphore/data/chat.db' },
 			backup: { enabled: true, directory: '/srv/semaphore/backups', intervalHours: 24, keep: 14 },
-			login: { maxFailuresPerAccount: 5, maxFailuresPerAddress: 30 }
+			login: { maxFailuresPerAccount: 5, maxFailuresPerAddress: 30 },
+			uploads: { enabled: true, directory: '/srv/semaphore/uploads', maxFileBytes: 10 * 1024 * 1024 }
 		});
+	});
+
+	it('reads upload settings, allowing fractional megabytes', () => {
+		const config = parseConfig(
+			'[uploads]\nenabled = false\ndirectory = "/mnt/files"\nmax_file_size_mb = 2.5',
+			BASE
+		);
+		expect(config.uploads).toEqual({ enabled: false, directory: '/mnt/files', maxFileBytes: 2.5 * 1024 * 1024 });
 	});
 
 	it('reads every setting', () => {
@@ -102,7 +111,13 @@ describe('parseConfig', () => {
 		['[backup\nkeep = 1', /not valid TOML/],
 		['[login]\nmax_failures_per_account = -1', /login\.max_failures_per_account/],
 		['[login]\nmax_failures_per_address = "lots"', /login\.max_failures_per_address/],
-		['[login]\nmax_failures = 5', /unknown key in \[login\]: max_failures/]
+		['[login]\nmax_failures = 5', /unknown key in \[login\]: max_failures/],
+		['[uploads]\nenabled = 1', /uploads\.enabled must be true or false/],
+		['[uploads]\nmax_file_size_mb = 0', /uploads\.max_file_size_mb/],
+		['[uploads]\nmax_file_size_mb = 2048', /uploads\.max_file_size_mb .*at most 1024/],
+		['[uploads]\nmax_file_size_mb = "10MB"', /uploads\.max_file_size_mb/],
+		['[uploads]\ndirectory = ""', /uploads\.directory/],
+		['[uploads]\nmax_size = 10', /unknown key in \[uploads\]: max_size/]
 	])('rejects %j', (text, message) => {
 		expect(() => parseConfig(text, BASE)).toThrow(ConfigError);
 		expect(() => parseConfig(text, BASE)).toThrow(message);
@@ -162,16 +177,17 @@ describe('loadRequiredConfig', () => {
 
 describe('adapterEnvironment', () => {
 	it("maps [server] to the Node adapter's settings and clears the rest", () => {
-		const { server } = parseConfig(
-			'[server]\nport = 8080\norigin = "https://chat.example.com"\naddress_header = "X-Forwarded-For"\nxff_depth = 2',
+		const config = parseConfig(
+			'[server]\nport = 8080\norigin = "https://chat.example.com"\naddress_header = "X-Forwarded-For"\nxff_depth = 2\n[uploads]\nmax_file_size_mb = 5',
 			BASE
 		);
-		expect(adapterEnvironment(server)).toEqual({
+		expect(adapterEnvironment(config)).toEqual({
 			HOST: '0.0.0.0',
 			PORT: '8080',
 			ORIGIN: 'https://chat.example.com',
 			ADDRESS_HEADER: 'X-Forwarded-For',
 			XFF_DEPTH: '2',
+			BODY_SIZE_LIMIT: String(6 * 1024 * 1024), // 5 MB file + 1 MB for the rest of the form
 			PROTOCOL_HEADER: undefined,
 			HOST_HEADER: undefined,
 			PORT_HEADER: undefined,
@@ -179,9 +195,12 @@ describe('adapterEnvironment', () => {
 		});
 	});
 	it('clears ORIGIN and ADDRESS_HEADER when they are not configured', () => {
-		const env = adapterEnvironment(parseConfig('', BASE).server);
+		const env = adapterEnvironment(parseConfig('', BASE));
 		expect(env).toHaveProperty('ORIGIN', undefined);
 		expect(env).toHaveProperty('ADDRESS_HEADER', undefined);
+	});
+	it("keeps the adapter's small body limit when uploads are off", () => {
+		expect(adapterEnvironment(parseConfig('[uploads]\nenabled = false', BASE)).BODY_SIZE_LIMIT).toBe('512K');
 	});
 });
 
@@ -218,6 +237,8 @@ describe('loadConfig', () => {
 		expect(config.database.path).toBe('/data/chat.db');
 		expect(config.backup).toMatchObject({ enabled: true, directory: '/backups' });
 		expect(config.server).toMatchObject({ host: '0.0.0.0', port: 3000 });
+		// Uploads must land in a writable volume, not next to the read-only mounted config.
+		expect(config.uploads.directory).toBe('/data/uploads');
 	});
 
 	it('the shipped example config is valid and matches the defaults', () => {

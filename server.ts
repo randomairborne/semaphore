@@ -23,7 +23,7 @@ try {
 	process.exit(1);
 }
 
-for (const [key, value] of Object.entries(adapterEnvironment(config.server))) {
+for (const [key, value] of Object.entries(adapterEnvironment(config))) {
 	if (value === undefined) delete process.env[key];
 	else process.env[key] = value;
 }

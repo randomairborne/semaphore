@@ -124,6 +124,31 @@ describe('migrations', () => {
 		expect(link.find((c) => c.name === 'max_uses')).toBeDefined();
 		expect(link.find((c) => c.name === 'expires_at')?.notnull).toBe(0);
 		expect(columns(db, 'mentions').map((c) => c.name)).toEqual(['id', 'message_id', 'user_id']);
+		expect(columns(db, 'channels').map((c) => c.name)).toContain('uploads_enabled');
+		expect(columns(db, 'attachments').map((c) => c.name)).toEqual([
+			'id',
+			'message_id',
+			'stored_name',
+			'original_name',
+			'mime_type',
+			'size',
+			'created_at'
+		]);
+	});
+
+	it('turns uploads on for channels that existed before migration 3', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		MIGRATIONS[0](db);
+		MIGRATIONS[1](db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			INSERT INTO groups (id, name, owner_id) VALUES (1, 'G', 1);
+			INSERT INTO channels (id, group_id, name) VALUES (1, 1, 'general');
+			PRAGMA user_version = 2;
+		`);
+		migrate(db);
+		expect(db.prepare('SELECT uploads_enabled FROM channels').get()).toEqual({ uploads_enabled: 1 });
 	});
 
 	it('upgrades a pre-versioning (v0) database without losing data', () => {

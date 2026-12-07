@@ -5,6 +5,9 @@ import { SESSION_COOKIE, validateSession } from '#lib/server/auth.ts';
 import { startBackupSchedule } from '#lib/server/backup.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { accessRedirect } from '#lib/server/routing.ts';
+import { sweepOrphanUploads } from '#lib/server/uploads.ts';
+import { formatBytes } from '#lib/files.ts';
+import { accessSync, constants, mkdirSync } from 'node:fs';
 
 /** Runs once when the server starts: open the database (applying migrations) and start backups. */
 export const init: ServerInit = () => {
@@ -13,6 +16,24 @@ export const init: ServerInit = () => {
 	getDb();
 	console.info(`[semaphore] config: ${config.source ?? 'defaults (no config.toml found)'}`);
 	console.info(`[semaphore] database: ${config.database.path}`);
+	const { uploads } = config;
+	if (uploads.enabled) {
+		try {
+			mkdirSync(uploads.directory, { recursive: true });
+			accessSync(uploads.directory, constants.W_OK);
+		} catch (err) {
+			throw new Error(
+				`[uploads] can't write to ${uploads.directory} (${(err as NodeJS.ErrnoException).code ?? err}). ` +
+					'Set [uploads] directory in config.toml to a writable folder, or set [uploads] enabled = false.'
+			);
+		}
+		console.info(`[uploads] up to ${formatBytes(uploads.maxFileBytes)} per file, stored in ${uploads.directory}`);
+	} else {
+		console.info('[uploads] disabled in config (existing files are still served)');
+	}
+	// Leftovers from crashes or interrupted uploads that no message refers to.
+	const swept = sweepOrphanUploads(getDb(), uploads.directory);
+	if (swept.length) console.info(`[uploads] removed ${swept.length} unreferenced file(s)`);
 	if (config.backup.enabled) {
 		const { directory, intervalHours, keep } = config.backup;
 		console.info(`[backup] every ${intervalHours}h to ${directory}, keeping ${keep || 'all'}`);

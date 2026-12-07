@@ -26,3 +26,9 @@ enabled = true
 directory = "/backups"
 interval_hours = 24
 keep = 14
+
+[uploads]
+enabled = true
+# Inside the /data volume, so uploaded files persist with the database.
+directory = "/data/uploads"
+max_file_size_mb = 10

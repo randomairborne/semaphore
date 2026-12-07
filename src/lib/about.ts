@@ -36,8 +36,8 @@ export const PRIVACY: Point[] = [
 		body: 'One Node.js process and one SQLite database file. No external services, no third-party scripts and no telemetry. It never phones home.'
 	},
 	{
-		title: 'Your data is one file',
-		body: 'Every account, group and message lives in a single database file on your server. Back it up, move it or delete it with ordinary tools.'
+		title: 'Your data, in folders you choose',
+		body: 'Accounts, groups and messages live in one database file, and uploaded files in one folder, both on your server. Back them up, move them or delete them with ordinary tools.'
 	},
 	{
 		title: 'Emails stay private',
@@ -68,6 +68,10 @@ export const FEATURES: Point[] = [
 		body: 'Mention a teammate and their name is highlighted. They get a desktop notification if they’ve turned them on.'
 	},
 	{
+		title: 'Images and files',
+		body: 'Attach images and files to messages, up to a size you set. Only members of the group can open them, and group creators can turn uploads off per channel.'
+	},
+	{
 		title: 'Membership control',
 		body: 'Group creators can remove members, which also revokes any invite links those members created.'
 	}
@@ -89,7 +93,7 @@ export const DEPLOYMENT: Point[] = [
 	},
 	{
 		title: 'Backups built in',
-		body: 'Semaphore takes consistent online backups with SQLite’s own backup API, on a schedule you set in config.toml, into a folder you choose. Point it at separate storage.'
+		body: 'Semaphore takes consistent online backups of its database with SQLite’s own backup API, on a schedule you set in config.toml, into a folder you choose. Point it at separate storage, and back up the uploads folder alongside it.'
 	}
 ];
 

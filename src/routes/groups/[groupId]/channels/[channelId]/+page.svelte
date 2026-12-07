@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import Attachments from '#lib/components/Attachments.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
@@ -7,6 +9,8 @@
 	let { data, form }: PageProps = $props();
 	let showMembers = $state(true);
 	const myHandle = $derived(data.user?.handle);
+	const uploadsOn = $derived(data.uploads.serverEnabled && data.channel.uploadsEnabled);
+	const sendError = $derived(form?.action === 'send' ? form.error : undefined);
 </script>
 
 <svelte:head><title>#{data.channel.name} · {data.group.name} · Semaphore</title></svelte:head>
@@ -15,6 +19,20 @@
 	<div class="chat">
 		<header class="chat-header">
 			<h1># {data.channel.name}</h1>
+			{#if data.isOwner && data.uploads.serverEnabled}
+				<!-- Channel setting for the group creator: allow or forbid file uploads here. -->
+				<form method="POST" action="?/setUploads" use:enhance class="channel-setting">
+					<input type="hidden" name="enabled" value={String(!data.channel.uploadsEnabled)} />
+					<button
+						class="secondary small"
+						role="switch"
+						aria-checked={data.channel.uploadsEnabled}
+						title={data.channel.uploadsEnabled ? 'Members can attach files here. Click to turn off.' : 'File uploads are off here. Click to turn on.'}
+					>
+						File uploads: {data.channel.uploadsEnabled ? 'On' : 'Off'}
+					</button>
+				</form>
+			{/if}
 			<button
 				class="secondary small members-toggle"
 				aria-expanded={showMembers}
@@ -33,16 +51,27 @@
 						<strong>{msg.author.displayName}</strong>
 						<time>{formatTime(msg.createdAt)}</time>
 					</div>
-					<p class="body">
-						{#each parts as part, i (i)}{#if part.type === 'mention'}<span class="mention" class:me={part.handle === myHandle}>{part.text}</span>{:else}{part.text}{/if}{/each}
-					</p>
+					{#if msg.body}
+						<p class="body">
+							{#each parts as part, i (i)}{#if part.type === 'mention'}<span class="mention" class:me={part.handle === myHandle}>{part.text}</span>{:else}{part.text}{/if}{/each}
+						</p>
+					{/if}
+					<Attachments attachments={msg.attachments} />
 				</li>
 			{:else}
 				<li class="muted">No messages in #{data.channel.name} yet.</li>
 			{/each}
 		</ol>
 
-		<MessageComposer placeholder="Message #{data.channel.name}" error={form?.error} />
+		<MessageComposer
+			placeholder="Message #{data.channel.name}"
+			error={sendError}
+			files={uploadsOn ? { maxBytes: data.uploads.maxFileBytes } : null}
+			filesOffReason={data.uploads.serverEnabled && !data.channel.uploadsEnabled
+				? `File uploads are turned off in #${data.channel.name}`
+				: null}
+		/>
+		{#if form?.action === 'setUploads' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 	</div>
 
 	{#if showMembers}

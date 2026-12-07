@@ -2,8 +2,12 @@ import { transaction, type DB } from './db';
 import { findPublicUserByHandle, findPublicUserById, normalizeHandle } from './auth';
 import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
+import { isInlineImage, type StoredUpload } from './uploads';
+import { MAX_FILES_PER_MESSAGE } from '../files';
 
 export const MAX_MESSAGE_LENGTH = 4000;
+/** Files one message can carry. */
+export const MAX_ATTACHMENTS_PER_MESSAGE = MAX_FILES_PER_MESSAGE;
 
 export interface Group {
 	id: number;
@@ -14,12 +18,22 @@ export interface Channel {
 	id: number;
 	groupId: number;
 	name: string;
+	/** Whether members may attach files here (set by the group creator). */
+	uploadsEnabled: boolean;
+}
+export interface Attachment {
+	id: number;
+	name: string;
+	size: number;
+	/** True for recognised image types, which are shown inline rather than as a download link. */
+	isImage: boolean;
 }
 export interface Message {
 	id: number;
 	body: string;
 	createdAt: number;
 	author: { id: number; displayName: string };
+	attachments: Attachment[];
 }
 export interface Member extends PublicUser {
 	role: 'owner' | 'member';
@@ -60,9 +74,10 @@ export function normalizeChannelName(name: string): string {
 	return slug;
 }
 
-export function validateMessageBody(body: string): string {
+/** Trimmed message text. It may be empty only when the message carries files (`allowEmpty`). */
+export function validateMessageBody(body: string, allowEmpty = false): string {
 	const trimmed = body.trim();
-	if (!trimmed) throw new ChatError(400, 'Message cannot be empty.');
+	if (!trimmed && !allowEmpty) throw new ChatError(400, 'Message cannot be empty.');
 	if (trimmed.length > MAX_MESSAGE_LENGTH) {
 		throw new ChatError(400, `Message must be at most ${MAX_MESSAGE_LENGTH} characters.`);
 	}
@@ -148,13 +163,21 @@ export function removeMember(db: DB, ownerId: number, groupId: number, memberId:
 
 // ---- channels & messages --------------------------------------------------
 
+const CHANNEL_COLUMNS = 'id, group_id, name, uploads_enabled';
+type ChannelRow = { id: number; group_id: number; name: string; uploads_enabled: number };
+const toChannel = (r: ChannelRow): Channel => ({
+	id: r.id,
+	groupId: r.group_id,
+	name: r.name,
+	uploadsEnabled: r.uploads_enabled === 1
+});
+
 export function listChannels(db: DB, groupId: number, userId: number): Channel[] {
 	getGroupForMember(db, groupId, userId);
-	return db
-		.prepare(
-			'SELECT id, group_id AS groupId, name FROM channels WHERE group_id = ? ORDER BY name'
-		)
-		.all(groupId) as unknown as Channel[];
+	const rows = db
+		.prepare(`SELECT ${CHANNEL_COLUMNS} FROM channels WHERE group_id = ? ORDER BY name`)
+		.all(groupId) as unknown as ChannelRow[];
+	return rows.map(toChannel);
 }
 
 /** Throws 403 unless `userId` created (owns) the group. Non-members still get 404. */
@@ -177,27 +200,65 @@ export function createChannel(db: DB, userId: number, groupId: number, name: str
 		db.prepare('INSERT INTO channels (group_id, name) VALUES (?, ?)').run(groupId, channelName)
 			.lastInsertRowid
 	);
-	return { id, groupId, name: channelName };
+	return { id, groupId, name: channelName, uploadsEnabled: true };
 }
 
-/** Owner-only: delete a channel and its messages. A group always keeps at least one channel. */
-export function deleteChannel(db: DB, userId: number, groupId: number, channelId: number): void {
+/** Owner-only: allow or forbid file uploads in a channel. Files already posted stay. */
+export function setChannelUploads(
+	db: DB,
+	userId: number,
+	groupId: number,
+	channelId: number,
+	enabled: boolean
+): Channel {
+	requireOwner(db, groupId, userId);
+	getChannelForMember(db, groupId, channelId, userId);
+	db.prepare('UPDATE channels SET uploads_enabled = ? WHERE id = ?').run(enabled ? 1 : 0, channelId);
+	return getChannelForMember(db, groupId, channelId, userId);
+}
+
+/** Stored file names of every attachment matching `where` (for removing files from disk). */
+function storedNames(db: DB, where: string, id: number): string[] {
+	const rows = db
+		.prepare(
+			`SELECT a.stored_name FROM attachments a
+			 JOIN messages m ON m.id = a.message_id JOIN channels c ON c.id = m.channel_id
+			 WHERE ${where} = ?`
+		)
+		.all(id) as { stored_name: string }[];
+	return rows.map((r) => r.stored_name);
+}
+
+/**
+ * Owner-only: delete a channel and its messages. A group always keeps at least one channel.
+ * Returns the stored names of the files that were attached in it, for removal from disk.
+ */
+export function deleteChannel(db: DB, userId: number, groupId: number, channelId: number): string[] {
 	requireOwner(db, groupId, userId);
 	getChannelForMember(db, groupId, channelId, userId);
 	const { n } = db.prepare('SELECT COUNT(*) AS n FROM channels WHERE group_id = ?').get(groupId) as {
 		n: number;
 	};
 	if (n <= 1) throw new ChatError(400, 'A group needs at least one channel.');
-	db.prepare('DELETE FROM channels WHERE id = ?').run(channelId);
+	return transaction(db, () => {
+		const files = storedNames(db, 'c.id', channelId);
+		db.prepare('DELETE FROM channels WHERE id = ?').run(channelId);
+		return files;
+	});
 }
 
 /**
  * Owner-only: delete the group. Foreign-key cascades remove its members, channels,
- * messages and invites; invite DMs stay in the conversation as plain text.
+ * messages, attachments and invites; invite DMs stay in the conversation as plain text.
+ * Returns the stored names of the files that were attached in it, for removal from disk.
  */
-export function deleteGroup(db: DB, userId: number, groupId: number): void {
+export function deleteGroup(db: DB, userId: number, groupId: number): string[] {
 	requireOwner(db, groupId, userId);
-	db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
+	return transaction(db, () => {
+		const files = storedNames(db, 'c.group_id', groupId);
+		db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
+		return files;
+	});
 }
 
 /** Returns the channel if it exists in `groupId` and `userId` is a member of that group. */
@@ -208,11 +269,11 @@ export function getChannelForMember(
 	userId: number
 ): Channel {
 	getGroupForMember(db, groupId, userId);
-	const channel = db
-		.prepare('SELECT id, group_id AS groupId, name FROM channels WHERE id = ? AND group_id = ?')
-		.get(channelId, groupId) as Channel | undefined;
-	if (!channel) throw new ChatError(404, 'Channel not found.');
-	return { ...channel };
+	const row = db
+		.prepare(`SELECT ${CHANNEL_COLUMNS} FROM channels WHERE id = ? AND group_id = ?`)
+		.get(channelId, groupId) as ChannelRow | undefined;
+	if (!row) throw new ChatError(404, 'Channel not found.');
+	return toChannel(row);
 }
 
 interface MessageRow {
@@ -241,23 +302,63 @@ export function listMessages(
 			) ORDER BY id ASC`
 		)
 		.all(channelId, limit) as unknown as MessageRow[];
+	const attachments = attachmentsFor(
+		db,
+		rows.map((r) => r.id)
+	);
 	return rows.map((r) => ({
 		id: r.id,
 		body: r.body,
 		createdAt: r.created_at,
-		author: { id: r.user_id, displayName: r.display_name }
+		author: { id: r.user_id, displayName: r.display_name },
+		attachments: attachments.get(r.id) ?? []
 	}));
 }
 
+/** Attachments of the given messages, grouped by message id, in upload order. */
+function attachmentsFor(db: DB, messageIds: number[]): Map<number, Attachment[]> {
+	const byMessage = new Map<number, Attachment[]>();
+	if (messageIds.length === 0) return byMessage;
+	const rows = db
+		.prepare(
+			`SELECT id, message_id, original_name, mime_type, size FROM attachments
+			 WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY id`
+		)
+		.all(JSON.stringify(messageIds)) as {
+		id: number;
+		message_id: number;
+		original_name: string;
+		mime_type: string;
+		size: number;
+	}[];
+	for (const r of rows) {
+		const list = byMessage.get(r.message_id) ?? [];
+		list.push({ id: r.id, name: r.original_name, size: r.size, isImage: isInlineImage(r.mime_type) });
+		byMessage.set(r.message_id, list);
+	}
+	return byMessage;
+}
+
+/**
+ * Post a message, optionally with files already saved by `saveUpload`. Text may be empty
+ * when files are attached. Files are refused (403) if the channel has uploads turned off.
+ */
 export function postMessage(
 	db: DB,
 	userId: number,
 	groupId: number,
 	channelId: number,
-	body: string
+	body: string,
+	files: StoredUpload[] = []
 ): number {
-	getChannelForMember(db, groupId, channelId, userId);
-	const text = validateMessageBody(body);
+	const channel = getChannelForMember(db, groupId, channelId, userId);
+	if (files.length > 0 && !channel.uploadsEnabled) {
+		throw new ChatError(403, `File uploads are turned off in #${channel.name}.`);
+	}
+	if (files.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+		throw new ChatError(400, `A message can have at most ${MAX_ATTACHMENTS_PER_MESSAGE} files.`);
+	}
+	const text = validateMessageBody(body, files.length > 0);
 	return transaction(db, () => {
 		const messageId = Number(
 			db.prepare('INSERT INTO messages (channel_id, user_id, body) VALUES (?, ?, ?)').run(
@@ -266,9 +367,38 @@ export function postMessage(
 				text
 			).lastInsertRowid
 		);
+		const attach = db.prepare(
+			'INSERT INTO attachments (message_id, stored_name, original_name, mime_type, size) VALUES (?, ?, ?, ?, ?)'
+		);
+		for (const f of files) attach.run(messageId, f.storedName, f.originalName, f.mimeType, f.size);
 		recordMentions(db, messageId, groupId, userId, text);
 		return messageId;
 	});
+}
+
+/**
+ * An attachment's file details, for serving it. Only members of the group the file was
+ * posted in can get it; everyone else gets the same 404 as for a file that doesn't exist.
+ */
+export function getAttachmentForMember(
+	db: DB,
+	attachmentId: number,
+	userId: number
+): { storedName: string; originalName: string; mimeType: string; size: number } {
+	const row = db
+		.prepare(
+			`SELECT a.stored_name, a.original_name, a.mime_type, a.size
+			 FROM attachments a
+			 JOIN messages m ON m.id = a.message_id
+			 JOIN channels c ON c.id = m.channel_id
+			 JOIN group_members gm ON gm.group_id = c.group_id AND gm.user_id = ?
+			 WHERE a.id = ?`
+		)
+		.get(userId, attachmentId) as
+		| { stored_name: string; original_name: string; mime_type: string; size: number }
+		| undefined;
+	if (!row) throw new ChatError(404, 'File not found.');
+	return { storedName: row.stored_name, originalName: row.original_name, mimeType: row.mime_type, size: row.size };
 }
 
 // ---- direct messages ------------------------------------------------------

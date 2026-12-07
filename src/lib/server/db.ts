@@ -153,6 +153,24 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 				UNIQUE (message_id, user_id)
 			);
 			CREATE INDEX mentions_by_user ON mentions (user_id, id);
+		`),
+
+	// 3: file uploads. Channels can turn uploads off; uploaded files are attachments of a
+	//    message, stored on disk under a random name in the configured uploads folder.
+	(db) =>
+		db.exec(`
+			ALTER TABLE channels ADD COLUMN uploads_enabled INTEGER NOT NULL DEFAULT 1;
+
+			CREATE TABLE attachments (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+				stored_name TEXT NOT NULL UNIQUE,  -- random; the file's name on disk
+				original_name TEXT NOT NULL,       -- sanitized name the uploader used
+				mime_type TEXT NOT NULL,           -- sniffed from the bytes, never the client's claim
+				size INTEGER NOT NULL,
+				created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+			);
+			CREATE INDEX attachments_by_message ON attachments (message_id);
 		`)
 ];
 

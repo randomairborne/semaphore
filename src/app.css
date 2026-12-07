@@ -89,9 +89,29 @@ button.icon:hover { color: var(--error); }
 .invite p { margin: 0 0 0.4rem; }
 .status { font-size: 0.8rem; text-transform: capitalize; color: var(--muted); }
 .status.accepted { color: var(--success); }
-.composer { display: flex; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--border); background: var(--panel); }
-.composer textarea { flex: 1; resize: none; }
-.chat > .error { padding: 0 1.25rem; }
+.composer { display: flex; gap: 0.5rem; align-items: flex-end; padding: 0.75rem 1.25rem; border-top: 1px solid var(--border); background: var(--panel); }
+.composer-main { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.composer textarea { width: 100%; resize: none; }
+.chat > .error, .composer-error { padding: 0 1.25rem; margin: 0.25rem 0 0.5rem; }
+
+/* file uploads */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.attach { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; flex-shrink: 0; border-radius: 6px; color: var(--muted); border: 1px solid var(--border); cursor: pointer; }
+.attach:hover { color: var(--accent); border-color: var(--accent); }
+.attach:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.attach.disabled { cursor: not-allowed; opacity: 0.5; }
+.attach.disabled:hover { color: var(--muted); border-color: var(--border); }
+.chosen-files { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--accent-soft); font-size: 0.85rem; }
+.chosen-files ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.chosen-files li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachments { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.image-attachment { display: block; line-height: 0; }
+.image-attachment img { max-width: min(22rem, 100%); max-height: 16rem; border-radius: 8px; border: 1px solid var(--border); object-fit: contain; background: var(--panel); }
+.file-attachment { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: inherit; max-width: 22rem; }
+.file-attachment:hover { border-color: var(--accent); }
+.file-attachment .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.file-attachment .file-size { color: var(--muted); font-size: 0.8rem; flex-shrink: 0; }
+.channel-setting button[aria-checked='false'] { color: var(--muted); }
 
 /* members panel beside an open channel */
 .members-panel { width: 14rem; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--panel); padding: 1rem 0.75rem; overflow-y: auto; }

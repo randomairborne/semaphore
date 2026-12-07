@@ -1,7 +1,8 @@
 import { redirect } from '@sveltejs/kit';
 import { createChannel, deleteChannel, deleteGroup, inviteToGroup, removeMember } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
-import { getDb } from '#lib/server/instance.ts';
+import { getConfig, getDb } from '#lib/server/instance.ts';
+import { removeStoredFiles } from '#lib/server/uploads.ts';
 import {
 	createInviteLink,
 	listInviteLinks,
@@ -59,7 +60,7 @@ export const actions: Actions = {
 		const data = await request.formData();
 		const channelId = Number(formString(data, 'channelId'));
 		try {
-			deleteChannel(getDb(), locals.user!.id, groupId, channelId);
+			removeStoredFiles(getConfig().uploads.directory, deleteChannel(getDb(), locals.user!.id, groupId, channelId));
 		} catch (err) {
 			return failFrom(err, { action: 'deleteChannel' });
 		}
@@ -71,7 +72,7 @@ export const actions: Actions = {
 	},
 	deleteGroup: async ({ params, locals }) => {
 		try {
-			deleteGroup(getDb(), locals.user!.id, parseId(params.groupId));
+			removeStoredFiles(getConfig().uploads.directory, deleteGroup(getDb(), locals.user!.id, parseId(params.groupId)));
 		} catch (err) {
 			return failFrom(err, { action: 'deleteGroup' });
 		}

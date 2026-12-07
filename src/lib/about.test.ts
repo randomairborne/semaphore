@@ -24,6 +24,10 @@ describe('landing page copy', () => {
 		expect(footer(null)).toMatch(/someone in your organization runs it/);
 		expect(footer('Acme Corp')).toMatch(/^This Semaphore server is run by Acme Corp\. .*no cloud version/);
 	});
+	it('does not claim all data is in one file now that uploads live in a folder', () => {
+		expect(JSON.stringify([PRIVACY, DEPLOYMENT])).not.toMatch(/data is one file|single database file on your server\./);
+		expect(JSON.stringify(DEPLOYMENT)).toMatch(/back up the uploads folder/);
+	});
 	it('names the password hash the code actually uses', () => {
 		const credentials = PRIVACY.find((p) => p.title === 'Careful with credentials')!;
 		expect(credentials.body).toMatch(/Argon2id/);

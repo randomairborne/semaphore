@@ -44,6 +44,14 @@ export interface Config {
 		/** Failed logins allowed per client IP before lockouts begin; 0 disables. */
 		maxFailuresPerAddress: number;
 	};
+	uploads: {
+		/** Whether files can be attached to messages at all (channels can also turn it off). */
+		enabled: boolean;
+		/** Absolute path of the folder uploaded files are stored in. */
+		directory: string;
+		/** Largest file accepted, in bytes. */
+		maxFileBytes: number;
+	};
 }
 
 /** Where Semaphore looks for its config when not given `--config`, in order. */
@@ -55,8 +63,13 @@ export const DEFAULTS = {
 	server: { host: '0.0.0.0', port: 3000, origin: null, address_header: null, xff_depth: 1 },
 	database: { path: 'data/chat.db' },
 	backup: { enabled: true, directory: 'backups', interval_hours: 24, keep: 14 },
-	login: { max_failures_per_account: 5, max_failures_per_address: 30 }
+	login: { max_failures_per_account: 5, max_failures_per_address: 30 },
+	uploads: { enabled: true, directory: 'uploads', max_file_size_mb: 10 }
 } as const;
+
+/** Upper bound for uploads.max_file_size_mb: files are held in memory while uploading. */
+export const MAX_UPLOAD_LIMIT_MB = 1024;
+const MB = 1024 * 1024;
 
 export class ConfigError extends Error {
 	/** `source` (a file path, or a flag like "--config") prefixes the message when given. */
@@ -162,6 +175,15 @@ export function parseConfig(text: string, baseDir: string, source = 'config.toml
 	const login = section('login');
 	const limit = (key: string) => integer('login', login, key, 0, 1_000_000, ' (0 turns this limit off)');
 
+	// [uploads]
+	const up = section('uploads');
+	const uploadsEnabled = value('uploads', up, 'enabled');
+	if (typeof uploadsEnabled !== 'boolean') fail('uploads.enabled must be true or false');
+	const maxMb = value('uploads', up, 'max_file_size_mb');
+	if (typeof maxMb !== 'number' || !Number.isFinite(maxMb) || maxMb <= 0 || maxMb > MAX_UPLOAD_LIMIT_MB) {
+		fail(`uploads.max_file_size_mb must be a number of megabytes, above 0 and at most ${MAX_UPLOAD_LIMIT_MB}`);
+	}
+
 	return {
 		source,
 		organization: { name },
@@ -182,6 +204,11 @@ export function parseConfig(text: string, baseDir: string, source = 'config.toml
 		login: {
 			maxFailuresPerAccount: limit('max_failures_per_account'),
 			maxFailuresPerAddress: limit('max_failures_per_address')
+		},
+		uploads: {
+			enabled: uploadsEnabled as boolean,
+			directory: path(string('uploads', up, 'directory')),
+			maxFileBytes: Math.floor((maxMb as number) * MB)
 		}
 	};
 }
@@ -240,13 +267,17 @@ export function loadRequiredConfig(
  * server.ts writes these into process.env just before starting the adapter: they come from
  * config.toml, and keys mapped to undefined are removed, so stray variables can't override it.
  */
-export function adapterEnvironment(server: Config['server']): Record<string, string | undefined> {
+export function adapterEnvironment(config: Pick<Config, 'server' | 'uploads'>): Record<string, string | undefined> {
+	const { server, uploads } = config;
 	return {
 		HOST: server.host,
 		PORT: String(server.port),
 		ORIGIN: server.origin ?? undefined,
 		ADDRESS_HEADER: server.addressHeader ?? undefined,
 		XFF_DEPTH: String(server.xffDepth),
+		// Largest request body accepted: room for the biggest allowed file plus the rest of the
+		// form when uploads are on, otherwise the adapter's own default.
+		BODY_SIZE_LIMIT: uploads.enabled ? String(uploads.maxFileBytes + MB) : '512K',
 		// Unused: `origin` covers these. Cleared so they can't be set behind config.toml's back.
 		PROTOCOL_HEADER: undefined,
 		HOST_HEADER: undefined,
