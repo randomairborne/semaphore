@@ -39,15 +39,17 @@ describe('groupLink', () => {
 	it('returns to the channel last open in the group', () => {
 		expect(groupLink(3, { 3: 12 }, channelIds)).toBe('/groups/3/channels/12');
 	});
-	it('goes to the group page when nothing is remembered', () => {
-		expect(groupLink(7, { 3: 12 }, channelIds)).toBe('/groups/7');
+	it("opens the group's first channel when nothing is remembered", () => {
+		expect(groupLink(7, { 3: 12 }, channelIds)).toBe('/groups/7/channels/4');
+		expect(groupLink(3, {}, channelIds)).toBe('/groups/3/channels/10');
 	});
-	it('goes to the group page when the remembered channel no longer exists', () => {
-		expect(groupLink(3, { 3: 99 }, channelIds)).toBe('/groups/3');
+	it('opens the first channel when the remembered one no longer exists', () => {
+		expect(groupLink(3, { 3: 99 }, channelIds)).toBe('/groups/3/channels/10');
 	});
-	it('goes to the group page before the channel list is known', () => {
+	it("goes to the group page only when the group's channels aren't known", () => {
 		expect(groupLink(3, { 3: 12 }, undefined)).toBe('/groups/3');
 		expect(groupLink(5, { 5: 1 }, channelIds)).toBe('/groups/5');
+		expect(groupLink(5, {}, { 5: [] })).toBe('/groups/5');
 	});
 });
 

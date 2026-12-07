@@ -280,12 +280,15 @@ describe('direct messages', () => {
 });
 
 describe('channelIdsByGroup', () => {
-	it("lists the channels of each of the user's groups, and only those", () => {
+	it("lists the channels of each of the user's groups (and only those) in sidebar order", () => {
 		const { db, alice, bob, group, general } = setup();
-		const extra = createChannel(db, alice.id, group.id, 'extra');
+		const zebra = createChannel(db, alice.id, group.id, 'zebra');
+		const announcements = createChannel(db, alice.id, group.id, 'announcements');
 		const bobs = createGroup(db, bob.id, 'Bob only');
 		const [bobsGeneral] = listChannels(db, bobs.id, bob.id);
-		expect(channelIdsByGroup(db, alice.id)).toEqual({ [group.id]: [general.id, extra.id] });
+		const expected = [announcements.id, general.id, zebra.id];
+		expect(channelIdsByGroup(db, alice.id)).toEqual({ [group.id]: expected });
+		expect(listChannels(db, group.id, alice.id).map((c) => c.id)).toEqual(expected);
 		expect(channelIdsByGroup(db, bob.id)).toEqual({ [bobs.id]: [bobsGeneral.id] });
 	});
 	it('drops a group once the user is removed from it', () => {

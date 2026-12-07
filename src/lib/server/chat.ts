@@ -140,15 +140,16 @@ export function listGroupsForUser(db: DB, userId: number): Group[] {
 }
 
 /**
- * The channel ids of every group the user belongs to, keyed by group id. The browser uses these
- * to check that the channel it remembers for a group still exists before taking you back to it.
+ * The channel ids of every group the user belongs to, keyed by group id, in sidebar order (by
+ * name, as `listChannels`). The browser uses these for group tabs: to check that the channel it
+ * remembers still exists, and otherwise to open the first one.
  */
 export function channelIdsByGroup(db: DB, userId: number): Record<number, number[]> {
 	const rows = db
 		.prepare(
 			`SELECT c.group_id, c.id FROM channels c
 			 JOIN group_members m ON m.group_id = c.group_id AND m.user_id = ?
-			 ORDER BY c.group_id, c.id`
+			 ORDER BY c.group_id, c.name`
 		)
 		.all(userId) as { group_id: number; id: number }[];
 	const byGroup: Record<number, number[]> = {};

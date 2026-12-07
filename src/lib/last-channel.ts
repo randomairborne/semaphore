@@ -34,15 +34,19 @@ export function channelInPath(pathname: string): { groupId: number; channelId: n
 	return match ? { groupId: Number(match[1]), channelId: Number(match[2]) } : null;
 }
 
-/** Where a group's tab should go: the remembered channel if it still exists, else the group page. */
+/**
+ * Where a group's tab should go: the channel last open there if it still exists, otherwise the
+ * group's first channel (in sidebar order). Only if its channels aren't known, the group page.
+ */
 export function groupLink(
 	groupId: number,
 	remembered: RememberedChannels,
 	channelIds: Record<string, number[]> | undefined
 ): string {
-	const channelId = remembered[groupId];
-	if (channelId && channelIds?.[groupId]?.includes(channelId)) return `/groups/${groupId}/channels/${channelId}`;
-	return `/groups/${groupId}`;
+	const channels = channelIds?.[groupId] ?? [];
+	const last = remembered[groupId];
+	const channelId = last && channels.includes(last) ? last : channels[0];
+	return channelId ? `/groups/${groupId}/channels/${channelId}` : `/groups/${groupId}`;
 }
 
 /**
