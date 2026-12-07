@@ -1,0 +1,195 @@
+/** The root layout and home page, invite links, and the group-order JSON endpoint. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGroup, inviteToGroup, listGroupsForUser, sendDirectMessage } from '#lib/server/chat.ts';
+import { createInviteLink, revokeInviteLink } from '#lib/server/invite-links.ts';
+import { ORIGIN, event, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
+import { disposeInstance, freshInstance, getDb } from '#lib/server/test-instance.ts';
+import { makeUser } from '#lib/server/test-utils.ts';
+import * as rootLayout from './+layout.server';
+import * as home from './+page.server';
+import * as groupOrder from './api/group-order/+server';
+import * as invite from './invite/[token]/+page.server';
+
+vi.mock('#lib/server/instance.ts', () => import('#lib/server/test-instance.ts'));
+
+beforeEach(() => freshInstance());
+afterEach(disposeInstance);
+
+describe('root layout', () => {
+	it('gives guests only the organization name', async () => {
+		freshInstance((c) => (c.organization.name = 'Acme'));
+		expect(await okValue(() => rootLayout.load(event({})))).toEqual({
+			organization: 'Acme',
+			user: null,
+			groups: [],
+			pendingInvites: 0
+		});
+	});
+
+	it("gives members their groups (in their order) and pending invites", async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const bob = makeUser(getDb(), 'bob');
+		createGroup(getDb(), ada.id, 'Mine');
+		const theirs = createGroup(getDb(), bob.id, 'Theirs');
+		inviteToGroup(getDb(), bob.id, theirs.id, 'ada');
+		const data = await okValue<{ user: unknown; groups: { name: string }[]; pendingInvites: number }>(() =>
+			rootLayout.load(event({ user: ada }))
+		);
+		expect(data.user).toEqual(ada);
+		expect(data.groups.map((g) => g.name)).toEqual(['Mine']);
+		expect(data.pendingInvites).toBe(1);
+	});
+});
+
+describe('home page', () => {
+	it('lists a member’s conversations; guests get none', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const bob = makeUser(getDb(), 'bob');
+		sendDirectMessage(getDb(), bob.id, ada.id, 'hi');
+		const data = await okValue<{ conversations: { user: { id: number } }[] }>(() => home.load(event({ user: ada })));
+		expect(data.conversations.map((c) => c.user.id)).toEqual([bob.id]);
+		expect(await okValue(() => home.load(event({})))).toEqual({ conversations: [] });
+	});
+
+	it('createGroup: creates it and opens it', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const result = await outcome(() => home.actions.createGroup(event({ user: ada, request: formRequest('/', { name: 'New' }) })));
+		const [group] = listGroupsForUser(getDb(), ada.id);
+		expect(result).toEqual({ kind: 'redirect', status: 303, location: `/groups/${group.id}` });
+	});
+
+	it('createGroup: explains a bad name, keeping it; guests are sent to log in', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const bad = await outcome(() => home.actions.createGroup(event({ user: ada, request: formRequest('/', { name: '  ' }) })));
+		expect(bad).toMatchObject({ kind: 'fail', status: 400, data: { action: 'createGroup', name: '  ' } });
+		const guest = await outcome(() => home.actions.createGroup(event({ request: formRequest('/', { name: 'x' }) })));
+		expect(guest).toMatchObject({ kind: 'redirect', location: '/login' });
+	});
+
+	it('startDm: opens the conversation by handle, or explains why not', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const bob = makeUser(getDb(), 'bob');
+		const go = (handle: string) => outcome(() => home.actions.startDm(event({ user: ada, request: formRequest('/', { handle }) })));
+		expect(await go('@Bob')).toEqual({ kind: 'redirect', status: 303, location: `/dm/${bob.id}` });
+		expect(await go('nobody')).toMatchObject({ kind: 'fail', status: 404, data: { action: 'startDm', handle: 'nobody' } });
+		expect(await go('ada')).toMatchObject({ kind: 'fail', status: 400 });
+	});
+});
+
+describe('invite link page', () => {
+	function link() {
+		const owner = makeUser(getDb(), 'owner');
+		const group = createGroup(getDb(), owner.id, 'Crew');
+		const { id, token } = createInviteLink(getDb(), owner.id, group.id);
+		return { owner, group, id, token };
+	}
+
+	it('previews the group for guests and non-members', async () => {
+		const { group, token } = link();
+		const data = await okValue<{ preview: { groupId: number; inviter: { handle: string } }; token: string }>(() =>
+			invite.load(event({ params: { token } }))
+		);
+		expect(data).toMatchObject({ token, preview: { groupId: group.id, groupName: 'Crew', inviter: { handle: 'owner' } } });
+		expect(JSON.stringify(data)).not.toContain('@example.com');
+	});
+
+	it('sends existing members straight to the group', async () => {
+		const { owner, group, token } = link();
+		expect(await outcome(() => invite.load(event({ user: owner, params: { token } })))).toEqual({
+			kind: 'redirect',
+			status: 303,
+			location: `/groups/${group.id}`
+		});
+	});
+
+	it('shows nothing for unknown or revoked links', async () => {
+		const { owner, group, id, token } = link();
+		expect(await okValue(() => invite.load(event({ params: { token: 'not-a-token' } })))).toEqual({ preview: null, token: null });
+		revokeInviteLink(getDb(), owner.id, group.id, id);
+		expect(await okValue(() => invite.load(event({ params: { token } })))).toEqual({ preview: null, token: null });
+	});
+
+	it('join: adds a logged-in visitor and opens the group', async () => {
+		const { group, token } = link();
+		const ada = makeUser(getDb(), 'ada');
+		expect(await outcome(() => invite.actions.join(event({ user: ada, params: { token } })))).toEqual({
+			kind: 'redirect',
+			status: 303,
+			location: `/groups/${group.id}`
+		});
+		expect(listGroupsForUser(getDb(), ada.id).map((g) => g.id)).toEqual([group.id]);
+	});
+
+	it('join: sends guests to sign up, carrying the invite', async () => {
+		const { token } = link();
+		expect(await outcome(() => invite.actions.join(event({ params: { token } })))).toEqual({
+			kind: 'redirect',
+			status: 303,
+			location: `/register?invite=${encodeURIComponent(token)}`
+		});
+	});
+
+	it('join: explains an invalid link', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		expect(await outcome(() => invite.actions.join(event({ user: ada, params: { token: 'gone' } })))).toMatchObject({
+			kind: 'fail',
+			status: 404
+		});
+	});
+});
+
+describe('PUT /api/group-order', () => {
+	const put = (body: unknown, opts: { user?: ReturnType<typeof makeUser> | null; origin?: string | null } = {}) => {
+		const headers: Record<string, string> = { 'content-type': 'application/json' };
+		if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
+		const request = new Request(`${ORIGIN}/api/group-order`, {
+			method: 'PUT',
+			headers,
+			body: typeof body === 'string' ? body : JSON.stringify(body)
+		});
+		return groupOrder.PUT(event({ user: opts.user ?? null, request })) as Promise<Response>;
+	};
+
+	function threeGroups() {
+		const ada = makeUser(getDb(), 'ada');
+		const ids = ['A', 'B', 'C'].map((name) => createGroup(getDb(), ada.id, name).id);
+		return { ada, ids };
+	}
+
+	it('saves the new order and returns the groups in it', async () => {
+		const { ada, ids } = threeGroups();
+		const res = await put({ groupIds: [ids[2], ids[0], ids[1]] }, { user: ada });
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { groups: { name: string }[] }).groups.map((g) => g.name)).toEqual(['C', 'A', 'B']);
+		expect(listGroupsForUser(getDb(), ada.id).map((g) => g.name)).toEqual(['C', 'A', 'B']);
+	});
+
+	it('401 when not logged in', async () => {
+		expect((await put({ groupIds: [] })).status).toBe(401);
+	});
+
+	it('403 for a cross-site request or one with no Origin (CSRF)', async () => {
+		const { ada, ids } = threeGroups();
+		expect((await put({ groupIds: ids }, { user: ada, origin: 'https://evil.example' })).status).toBe(403);
+		expect((await put({ groupIds: ids }, { user: ada, origin: null })).status).toBe(403);
+		expect(listGroupsForUser(getDb(), ada.id).map((g) => g.name)).toEqual(['A', 'B', 'C']);
+	});
+
+	it.each([
+		['not JSON', 'not json'],
+		['no groupIds', {}],
+		['groupIds not an array', { groupIds: 'nope' }],
+		['non-integer ids', { groupIds: [1.5] }],
+		['non-positive ids', { groupIds: [0] }]
+	])('400 for %s', async (_, body) => {
+		const { ada } = threeGroups();
+		expect((await put(body, { user: ada })).status).toBe(400);
+	});
+
+	it("refuses an order that isn't exactly your own groups", async () => {
+		const { ada, ids } = threeGroups();
+		const res = await put({ groupIds: [ids[0], ids[1]] }, { user: ada });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toHaveProperty('error');
+	});
+});

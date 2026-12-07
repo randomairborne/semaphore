@@ -20,4 +20,13 @@ describe('confirmSubmit', () => {
 		run(ask);
 		expect(ask).toHaveBeenCalledWith('Delete it?');
 	});
+	it("asks with the browser's own confirm dialog by default", () => {
+		const confirm = vi.fn(() => false);
+		vi.stubGlobal('window', { confirm });
+		const cancel = vi.fn();
+		confirmSubmit('Really?')({ cancel } as never);
+		vi.unstubAllGlobals();
+		expect(confirm).toHaveBeenCalledWith('Really?');
+		expect(cancel).toHaveBeenCalledOnce();
+	});
 });

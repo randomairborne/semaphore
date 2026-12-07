@@ -251,9 +251,16 @@ const RUNNING = Symbol.for('semaphore.realtime.running');
  * happens when the dev server reloads the app; its sockets are dropped and their clients reconnect.
  */
 export function startRealtime(options: { getDb: () => DB; origin: string | null }): void {
+	stopRealtime();
+	const running = createUpgradeHandler({ ...options, hub: getHub() });
+	(globalThis as { [RUNNING]?: { close: () => void } })[RUNNING] = running;
+	setUpgradeHandler(running.handle);
+}
+
+/** Stop accepting sockets and close the open ones. */
+export function stopRealtime(): void {
 	const g = globalThis as { [RUNNING]?: { close: () => void } };
 	g[RUNNING]?.close();
-	const running = createUpgradeHandler({ ...options, hub: getHub() });
-	g[RUNNING] = running;
-	setUpgradeHandler(running.handle);
+	delete g[RUNNING];
+	setUpgradeHandler(null);
 }

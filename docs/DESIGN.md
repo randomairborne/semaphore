@@ -323,8 +323,16 @@ Relative paths resolve against the config file's folder. To add a setting:
 
 - **Commands:**
   - `npm test` runs `svelte-kit sync && vitest run`. Tests live in `src/**` and `scripts/**`.
+  - `npm run test:coverage` adds a coverage report.
   - `npm run check` runs svelte-check.
 - **Domain tests** use `testDb()` (an in-memory DB with every migration applied) and `makeUser()`. `makeUser` inserts users directly with **one precomputed hash** instead of hashing per user; real signup is covered in `auth.test.ts`.
+- **Route and hook tests** (`src/routes/*-routes.test.ts`, `src/hooks.server.test.ts`) call the real loads, actions and endpoints directly, against a real database, uploads folder and realtime hub:
+  - `vi.mock('#lib/server/instance.ts', () => import('#lib/server/test-instance.ts'))` swaps the process-wide singletons for a fresh in-memory database and temp uploads folder per test (`freshInstance()` / `disposeInstance()`).
+  - `route-test-utils.ts` builds requests (`formRequest`, multipart when given files), events (`event`), and a recording cookie jar (`fakeCookies`). `outcome()` turns whatever a handler did (returned, `fail()`, `redirect()`, `error()`) into one value to assert on, and `listen(getHub(), userId)` records realtime pushes.
+  - Anything importing `$app/env` (session cookies, hooks) needs `vi.mock('$app/env', …)`, since tests run without the SvelteKit plugin.
+  - Keep test files in `src/routes` free of a `+` prefix; SvelteKit reserves those names.
+- **Rune modules** (`*.svelte.ts`) are tested in `*.svelte.test.ts` files; `vitest.config.ts` includes the Svelte plugin to compile them.
+- **Coverage:** `npm run test:coverage` (v8; HTML report in `coverage/`, which is git-ignored). `server.ts` and `scripts/backup.ts` show 0% because their tests run them as subprocesses.
 - **Script tests** spawn the real `node server.ts` / `scripts/backup.ts` from temp folders.
 - **Avoid sleeps in tests.** Await the real thing instead (e.g. `startBackupSchedule(...).firstRun`). Fixed sleeps proved flaky under load.
 - **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`, `realtime-events.ts`, `realtime-client.ts` with a fake socket, `drawer.ts`), but the components themselves are only checked by running the built server and inspecting responses. For layout, the installed Chrome can be driven headless over the DevTools protocol, using Node's built-in `WebSocket` (no npm package): `Emulation.setDeviceMetricsOverride` plus `Emulation.setSafeAreaInsetsOverride` emulate a phone with a Dynamic Island, and `Page.captureScreenshot` takes a screenshot. Under the sandbox, Chrome has to be started outside it.

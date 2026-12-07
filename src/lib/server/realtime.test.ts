@@ -8,6 +8,9 @@ import type { DB } from './db';
 import {
 	Hub,
 	createUpgradeHandler,
+	getHub,
+	startRealtime,
+	stopRealtime,
 	originAllowed,
 	publishChannelMessage,
 	publishDirectMessage,
@@ -228,9 +231,14 @@ describe('the /realtime endpoint', () => {
 		server = stop = undefined;
 	});
 
-	async function start(db: DB, options: { origin?: string | null; heartbeatMs?: number } = {}) {
+	async function start(db: DB, options: { origin?: string | null; heartbeatMs?: number; getDb?: () => DB } = {}) {
 		const hub = new Hub();
-		const realtime = createUpgradeHandler({ getDb: () => db, hub, origin: options.origin ?? null, heartbeatMs: options.heartbeatMs });
+		const realtime = createUpgradeHandler({
+			getDb: options.getDb ?? (() => db),
+			hub,
+			origin: options.origin ?? null,
+			heartbeatMs: options.heartbeatMs
+		});
 		stop = realtime.close;
 		setUpgradeHandler(realtime.handle);
 		server = createServer((_req, res) => res.end('ok'));
@@ -241,10 +249,11 @@ describe('the /realtime endpoint', () => {
 	}
 
 	/** Connect; resolves to the open socket, or to the HTTP status the upgrade was refused with. */
-	function connect(base: string, opts: { token?: string; origin?: string; path?: string } = {}) {
+	function connect(base: string, opts: { token?: string; origin?: string; path?: string; autoPong?: boolean } = {}) {
 		const ws = new WebSocket(`ws://${base}${opts.path ?? '/realtime'}`, {
 			origin: opts.origin ?? `http://${base}`,
-			headers: opts.token ? { cookie: `${SESSION_COOKIE}=${opts.token}` } : {}
+			headers: opts.token ? { cookie: `${SESSION_COOKIE}=${opts.token}` } : {},
+			autoPong: opts.autoPong ?? true
 		});
 		sockets.push(ws);
 		return new Promise<WebSocket | number>((resolve, reject) => {
@@ -348,5 +357,90 @@ describe('the /realtime endpoint', () => {
 		await new Promise<void>((resolve) => ws.on('ping', () => ++pings === 3 && resolve()));
 		expect(ws.readyState).toBe(WebSocket.OPEN);
 		expect(hub.count(alice.id)).toBe(1);
+	});
+
+	it('drops a socket that stops answering pings (a vanished phone, a dead proxy)', async () => {
+		const db = testDb();
+		const alice = makeUser(db, 'ws_alice');
+		const { hub, base } = await start(db, { heartbeatMs: 10 });
+		const ws = (await connect(base, { token: createSession(db, alice.id), autoPong: false })) as WebSocket;
+		await new Promise((resolve) => ws.once('close', resolve));
+		await vi.waitFor(() => expect(hub.count()).toBe(0));
+	});
+
+	it('keeps sockets open if the database fails during a heartbeat', async () => {
+		const db = testDb();
+		const alice = makeUser(db, 'ws_alice');
+		let broken = false;
+		const getDb = () => {
+			if (broken) throw new Error('database is locked');
+			return db;
+		};
+		const { hub, base } = await start(db, { heartbeatMs: 10, getDb });
+		const ws = (await connect(base, { token: createSession(db, alice.id) })) as WebSocket;
+		broken = true;
+		let pings = 0;
+		await new Promise<void>((resolve) => ws.on('ping', () => ++pings === 3 && resolve()));
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+		expect(hub.count(alice.id)).toBe(1);
+	});
+
+	it('answers 503 (so the client retries) if the session check fails', async () => {
+		const db = testDb();
+		const alice = makeUser(db, 'ws_alice');
+		const token = createSession(db, alice.id);
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { base } = await start(db, {
+			getDb: () => {
+				throw new Error('database is locked');
+			}
+		});
+		expect(await connect(base, { token })).toBe(503);
+		expect(log).toHaveBeenCalled();
+		log.mockRestore();
+	});
+});
+
+describe('getHub / startRealtime / stopRealtime', () => {
+	afterEach(() => stopRealtime());
+
+	it('getHub is one hub for the whole process', () => {
+		expect(getHub()).toBe(getHub());
+	});
+
+	it('startRealtime registers the handler; starting again replaces it, dropping the old sockets', async () => {
+		const db = testDb();
+		const alice = makeUser(db, 'ws_alice');
+		const token = createSession(db, alice.id);
+		const server = createServer();
+		forwardUpgrades(server, 'reject');
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const { port } = server.address() as AddressInfo;
+		const open = () =>
+			new Promise<WebSocket | number>((resolve) => {
+				const ws = new WebSocket(`ws://127.0.0.1:${port}/realtime`, {
+					origin: `http://127.0.0.1:${port}`,
+					headers: { cookie: `${SESSION_COOKIE}=${token}` }
+				});
+				ws.once('open', () => resolve(ws));
+				ws.once('unexpected-response', (_q, res) => resolve(res.statusCode ?? 0));
+			});
+		try {
+			startRealtime({ getDb: () => db, origin: null });
+			const first = (await open()) as WebSocket;
+			expect(getHub().count(alice.id)).toBe(1);
+
+			const closed = new Promise((resolve) => first.once('close', resolve));
+			startRealtime({ getDb: () => db, origin: null }); // e.g. a dev-server reload
+			await closed;
+			const second = (await open()) as WebSocket;
+			expect(second.readyState).toBe(WebSocket.OPEN);
+			second.terminate();
+
+			stopRealtime();
+			expect(await open()).toBe(503);
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+		}
 	});
 });

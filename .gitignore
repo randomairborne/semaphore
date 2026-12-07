@@ -8,3 +8,6 @@ node_modules
 .env
 .env.*
 !.env.example
+
+# test coverage reports (npm run test:coverage)
+coverage/
