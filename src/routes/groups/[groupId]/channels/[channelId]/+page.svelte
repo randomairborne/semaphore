@@ -1,10 +1,12 @@
 <script lang="ts">
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
+	import { splitMentions } from '#lib/mentions.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	let showMembers = $state(true);
+	const myHandle = $derived(data.user?.handle);
 </script>
 
 <svelte:head><title>#{data.channel.name} · {data.group.name} · Semaphore</title></svelte:head>
@@ -25,12 +27,15 @@
 
 		<ol class="messages">
 			{#each data.messages as msg (msg.id)}
-				<li>
+				{@const parts = splitMentions(msg.body)}
+				<li class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
 					<div class="meta">
 						<strong>{msg.author.displayName}</strong>
 						<time>{formatTime(msg.createdAt)}</time>
 					</div>
-					<p class="body">{msg.body}</p>
+					<p class="body">
+						{#each parts as part, i (i)}{#if part.type === 'mention'}<span class="mention" class:me={part.handle === myHandle}>{part.text}</span>{:else}{part.text}{/if}{/each}
+					</p>
 				</li>
 			{:else}
 				<li class="muted">No messages in #{data.channel.name} yet.</li>

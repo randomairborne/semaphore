@@ -29,6 +29,10 @@ describe('accessRedirect', () => {
 		expect(accessRedirect('/login', true, null)).toBe('/');
 		expect(accessRedirect('/register', true, TOKEN)).toBe(`/invite/${TOKEN}`);
 	});
+	it('never redirects API requests (endpoints answer 401 themselves)', () => {
+		expect(accessRedirect('/api/mentions', false, null)).toBeNull();
+		expect(accessRedirect('/apiary', false, null)).toBe('/login');
+	});
 	it('matches whole path segments only', () => {
 		expect(accessRedirect('/loginx', false, null)).toBe('/login');
 		expect(accessRedirect('/invitee', false, null)).toBe('/login');

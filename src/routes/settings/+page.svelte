@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { HANDLE_INPUT_PATTERN } from '#lib/handle.ts';
 	import { enhance } from '$app/forms';
+	import {
+		notificationPermission,
+		requestNotificationPermission
+	} from '#lib/notification-permission.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -34,6 +38,21 @@
 			{#if form && 'saved' in form}<span class="success">Saved.</span>{/if}
 		</div>
 	</form>
+
+	<h2>Notifications</h2>
+	{#if notificationPermission.value === 'granted'}
+		<p>On. You'll get a browser notification when someone @mentions you.</p>
+	{:else if notificationPermission.value === 'default'}
+		<p class="muted">Get a browser notification when someone @mentions you in a channel.</p>
+		<button onclick={requestNotificationPermission}>Enable notifications</button>
+	{:else if notificationPermission.value === 'denied'}
+		<p class="muted">
+			Notifications are blocked for this site. To turn them on, allow notifications in your browser's site
+			settings, then reload.
+		</p>
+	{:else}
+		<p class="muted">This browser doesn't support notifications here. They need a secure (https) connection.</p>
+	{/if}
 
 	<h2>Email</h2>
 	<p>{user.email}</p>

@@ -8,7 +8,9 @@ Semaphore is a small SvelteKit 3 chat app backed by SQLite (Node's built-in `nod
 - Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
 - The group's creator can add and delete **channels** (a group always keeps at least one) and delete the whole group.
 - Any group member can **invite** another user by handle. The invite arrives as a **direct message** that the invitee can accept or decline.
-- Any member can create a shareable **invite link** (`/invite/<token>`). Links last 7 days, can be used any number of times, and can be revoked by their creator or the group creator. A visitor without an account is asked to sign up and lands in the group afterwards. A logged-in visitor is joined automatically.
+- Any member can create a shareable **invite link** (`/invite/<token>`). The creator picks an expiry (30 minutes to 30 days, or never) and a use limit (1 to 100, or unlimited). The defaults are 7 days and unlimited. A link can be revoked by its creator or the group creator. A visitor without an account is asked to sign up and lands in the group afterwards. A logged-in visitor is joined automatically.
+- The group creator can **remove members**. This also revokes the invite links that person made for the group. It is not a ban, so they can be invited back.
+- **@mentions** of group members are highlighted. The mentioned person gets a browser notification (Notification API) if they allowed it, either from the top-bar prompt or under Settings.
 - New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
 
 ## Commands
@@ -27,12 +29,14 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 
 | Path | Purpose |
 | --- | --- |
-| `src/lib/server/db.ts` | Schema and connection (`openDb(':memory:')` in tests) |
+| `src/lib/server/db.ts` | Connection, tuning, and numbered schema `MIGRATIONS` (tracked in `PRAGMA user_version`). Add new migrations at the end; never edit an applied one. |
 | `src/lib/server/auth.ts` | Accounts, handles, password hashing, sessions |
 | `src/lib/components/Logo.svelte` | Semaphore logo (also `static/favicon.svg`) |
 | `src/lib/server/chat.ts` | Groups, channels, messages, DMs, invites, plus permission checks |
 | `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
 | `src/lib/server/invite-links.ts` | Invite links: create, preview, redeem, revoke |
+| `src/lib/mentions.ts`, `src/lib/server/mentions.ts` | Parsing @mentions; recording them and listing them for notifications |
+| `src/routes/api/mentions/+server.ts` | JSON endpoint the page polls for new mentions |
 | `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
 | `src/hooks.server.ts` | Session lookup, then applies `routing.ts` |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |

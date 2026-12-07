@@ -18,6 +18,7 @@ import {
 	listMessages,
 	normalizeChannelName,
 	postMessage,
+	removeMember,
 	requireOwner,
 	respondToInvite,
 	sendDirectMessage,
@@ -306,5 +307,54 @@ describe('invites', () => {
 		respondToInvite(db, bob.id, inviteId, true);
 		expect(() => respondToInvite(db, bob.id, inviteId, false)).toThrow(status(409));
 		expect(() => respondToInvite(db, bob.id, 999, true)).toThrow(status(404));
+	});
+});
+
+describe('removeMember', () => {
+	it('lets the owner remove a member, who then loses access', () => {
+		const { db, alice, bob, group, general } = setupWithMember();
+		postMessage(db, bob.id, group.id, general.id, 'my message stays');
+		removeMember(db, alice.id, group.id, bob.id);
+		expect(isMember(db, group.id, bob.id)).toBe(false);
+		expect(listGroupsForUser(db, bob.id)).toEqual([]);
+		expect(() => listMessages(db, group.id, general.id, bob.id)).toThrow(status(404));
+		expect(() => postMessage(db, bob.id, group.id, general.id, 'hi')).toThrow(status(404));
+		expect(listMessages(db, group.id, general.id, alice.id).map((m) => m.body)).toEqual(['my message stays']);
+	});
+	it("revokes the removed member's own invite links for that group only", async () => {
+		const { createInviteLink, listInviteLinks, redeemInviteLink } = await import('./invite-links');
+		const { db, alice, bob, carol, group } = setupWithMember();
+		const bobsLink = createInviteLink(db, bob.id, group.id);
+		const alicesLink = createInviteLink(db, alice.id, group.id);
+		const otherGroup = createGroup(db, bob.id, 'Bobs Own');
+		const bobsOtherLink = createInviteLink(db, bob.id, otherGroup.id);
+
+		removeMember(db, alice.id, group.id, bob.id);
+
+		expect(listInviteLinks(db, alice.id, group.id).map((l) => l.id)).toEqual([alicesLink.id]);
+		expect(() => redeemInviteLink(db, bob.id, bobsLink.token)).toThrow(status(404));
+		expect(() => redeemInviteLink(db, carol.id, bobsLink.token)).toThrow(status(404));
+		expect(listInviteLinks(db, bob.id, otherGroup.id).map((l) => l.id)).toEqual([bobsOtherLink.id]);
+	});
+	it('is not a ban: they can be invited back', () => {
+		const { db, alice, bob, group } = setupWithMember();
+		removeMember(db, alice.id, group.id, bob.id);
+		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob');
+		respondToInvite(db, bob.id, inviteId, true);
+		expect(isMember(db, group.id, bob.id)).toBe(true);
+	});
+	it('only the owner can remove people (403 for members, 404 for outsiders)', () => {
+		const { db, alice, bob, carol, group } = setupWithMember();
+		respondToInvite(db, carol.id, inviteToGroup(db, alice.id, group.id, 'carol').inviteId, true);
+		expect(() => removeMember(db, bob.id, group.id, carol.id)).toThrow(status(403));
+		const dave = makeUser(db, 'dave');
+		expect(() => removeMember(db, dave.id, group.id, carol.id)).toThrow(status(404));
+		expect(isMember(db, group.id, carol.id)).toBe(true);
+	});
+	it("can't remove the owner or someone who isn't a member", () => {
+		const { db, alice, carol, group } = setupWithMember();
+		expect(() => removeMember(db, alice.id, group.id, alice.id)).toThrow(status(400));
+		expect(() => removeMember(db, alice.id, group.id, carol.id)).toThrow(status(404));
+		expect(() => removeMember(db, alice.id, group.id, 9999)).toThrow(status(404));
 	});
 });

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { createChannel, deleteChannel, deleteGroup, inviteToGroup } from '#lib/server/chat.ts';
+import { createChannel, deleteChannel, deleteGroup, inviteToGroup, removeMember } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
 import {
@@ -24,6 +24,15 @@ export const actions: Actions = {
 		} catch (err) {
 			return failFrom(err, { action: 'createLink' });
 		}
+	},
+	removeMember: async ({ request, params, locals }) => {
+		const memberId = Number(formString(await request.formData(), 'memberId'));
+		try {
+			removeMember(getDb(), locals.user!.id, parseId(params.groupId), memberId);
+		} catch (err) {
+			return failFrom(err, { action: 'removeMember' });
+		}
+		return { action: 'removeMember' as const };
 	},
 	revokeLink: async ({ request, params, locals }) => {
 		const linkId = Number(formString(await request.formData(), 'linkId'));

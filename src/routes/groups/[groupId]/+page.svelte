@@ -94,9 +94,21 @@
 					<a href="/dm/{m.id}">{m.displayName}</a>
 					<span class="muted">@{m.handle}</span>
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
+					{#if data.isOwner && m.role !== 'owner'}
+						<form
+							method="POST"
+							action="?/removeMember"
+							class="push-right"
+							use:enhance={confirmSubmit(`Remove ${m.displayName} (@${m.handle}) from ${data.group.name}? They'll lose access to every channel, and invite links they made for this group will stop working.`)}
+						>
+							<input type="hidden" name="memberId" value={m.id} />
+							<button class="secondary small" aria-label="Remove {m.displayName} from the group">Remove</button>
+						</form>
+					{/if}
 				</li>
 			{/each}
 		</ul>
+		{#if form?.action === 'removeMember' && form.error}<p class="error">{form.error}</p>{/if}
 	</section>
 
 	{#if data.isOwner}

@@ -1,5 +1,6 @@
 import { transaction, type DB } from './db';
 import { findPublicUserByHandle, findPublicUserById } from './auth';
+import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
 
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -128,6 +129,23 @@ export function listMembers(db: DB, groupId: number, userId: number): Member[] {
 		.all(groupId) as unknown as Member[];
 }
 
+/**
+ * Owner-only: remove someone from the group. Invite links they created for it are revoked
+ * so they can't use their own link to come straight back. (This is not a ban: a link from
+ * someone else, or a new invite, can still let them rejoin.)
+ */
+export function removeMember(db: DB, ownerId: number, groupId: number, memberId: number, now = Date.now()): void {
+	requireOwner(db, groupId, ownerId);
+	if (memberId === ownerId) throw new ChatError(400, "You can't remove yourself from your own group.");
+	if (!isMember(db, groupId, memberId)) throw new ChatError(404, "That person isn't in this group.");
+	transaction(db, () => {
+		db.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').run(groupId, memberId);
+		db.prepare(
+			'UPDATE invite_links SET revoked_at = ? WHERE group_id = ? AND created_by = ? AND revoked_at IS NULL'
+		).run(now, groupId, memberId);
+	});
+}
+
 // ---- channels & messages --------------------------------------------------
 
 export function listChannels(db: DB, groupId: number, userId: number): Channel[] {
@@ -240,13 +258,17 @@ export function postMessage(
 ): number {
 	getChannelForMember(db, groupId, channelId, userId);
 	const text = validateMessageBody(body);
-	return Number(
-		db.prepare('INSERT INTO messages (channel_id, user_id, body) VALUES (?, ?, ?)').run(
-			channelId,
-			userId,
-			text
-		).lastInsertRowid
-	);
+	return transaction(db, () => {
+		const messageId = Number(
+			db.prepare('INSERT INTO messages (channel_id, user_id, body) VALUES (?, ?, ?)').run(
+				channelId,
+				userId,
+				text
+			).lastInsertRowid
+		);
+		recordMentions(db, messageId, groupId, userId, text);
+		return messageId;
+	});
 }
 
 // ---- direct messages ------------------------------------------------------
