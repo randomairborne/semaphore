@@ -200,7 +200,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 
 ### 6.2 Direct messages
 - Started by `@handle`: from the welcome page, the DM sidebar, or a member list.
-- The welcome page lists your conversations, most recent first, each with a one-line preview of the latest message ("You: …" if it was yours). These come from `listConversations` / `previewText`; a message that is only files reads "Sent a file" or "Sent N files". The list reloads when a `direct-message` event arrives (§6.9).
+- The welcome page lists your conversations, most recent first, each with a one-line preview of the latest message ("You: …" if it was yours). These come from `listConversations` / `previewText`; a message that is only files reads "Sent a file" or "Sent N files". An invite's stored text is worded for its recipient, so its preview is built from the invite's group instead (`invitePreview`): "You invited them to join X" for the inviter, "Invited you to join X" for the invitee, with no "You:" prefix. The list reloads when a `direct-message` event arrives (§6.9).
 - A DM can carry files.
 - A DM invite to a group is a DM with `invite_id` set, rendered as an Accept/Decline card.
 

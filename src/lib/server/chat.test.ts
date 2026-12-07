@@ -258,18 +258,30 @@ describe('direct messages', () => {
 		sendDirectMessage(db, bob.id, alice.id, 'see you\nthen');
 		sendDirectMessage(db, alice.id, carol.id, 'hi carol');
 		const [carolConvo, bobConvo] = listConversations(db, alice.id);
-		expect(bobConvo.lastMessage).toEqual({ fromMe: false, preview: 'see you then' });
-		expect(carolConvo.lastMessage).toEqual({ fromMe: true, preview: 'hi carol' });
-		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({ fromMe: true, preview: 'see you then' });
+		expect(bobConvo.lastMessage).toEqual({ fromMe: false, invite: false, preview: 'see you then' });
+		expect(carolConvo.lastMessage).toEqual({ fromMe: true, invite: false, preview: 'hi carol' });
+		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({ fromMe: true, invite: false, preview: 'see you then' });
 		expect(JSON.stringify(listConversations(db, alice.id))).not.toMatch(/@example\.com|"email"/);
 	});
-	it('previews an invite, and a message that is only files', () => {
-		const { db, alice, bob, carol, group } = setup();
+	it('words an invite from the reader’s side: the invitee is invited, the inviter invited them', () => {
+		const { db, alice, bob, group } = setup();
 		inviteToGroup(db, alice.id, group.id, 'bob');
-		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({ fromMe: false, preview: 'Invited you to join Book Club' });
+		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({
+			fromMe: false,
+			invite: true,
+			preview: 'Invited you to join Book Club'
+		});
+		expect(listConversations(db, alice.id)[0].lastMessage).toEqual({
+			fromMe: true,
+			invite: true,
+			preview: 'You invited them to join Book Club'
+		});
+	});
+	it('previews a message that is only files', () => {
+		const { db, alice, carol } = setup();
 		const file = (n: number) => ({ storedName: `${'a'.repeat(31)}${n}`, originalName: `f${n}.txt`, mimeType: 'text/plain', size: 1 });
 		sendDirectMessage(db, carol.id, alice.id, '', [file(1), file(2)]);
-		expect(listConversations(db, alice.id)[0].lastMessage).toEqual({ fromMe: false, preview: 'Sent 2 files' });
+		expect(listConversations(db, alice.id)[0].lastMessage).toEqual({ fromMe: false, invite: false, preview: 'Sent 2 files' });
 	});
 	it('rejects messaging yourself or unknown users', () => {
 		const { db, alice } = setup();

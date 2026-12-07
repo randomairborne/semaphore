@@ -53,7 +53,7 @@
 									<span class="handle">@{convo.user.handle}</span>
 									<time>{formatTime(convo.lastMessageAt)}</time>
 								</span>
-								<span class="convo-preview">{convo.lastMessage.fromMe ? 'You: ' : ''}{convo.lastMessage.preview}</span>
+								<span class="convo-preview">{convo.lastMessage.fromMe && !convo.lastMessage.invite ? 'You: ' : ''}{convo.lastMessage.preview}</span>
 								</span>
 							</a>
 						</li>

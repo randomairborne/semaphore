@@ -50,8 +50,17 @@ export interface DirectMessage {
 export interface Conversation {
 	user: PublicUser;
 	lastMessageAt: number;
-	/** The most recent message, for a one-line preview. */
-	lastMessage: { fromMe: boolean; preview: string };
+	/**
+	 * The most recent message, for a one-line preview. For an invite, `preview` is already
+	 * worded from the reader's side ("You invited them…" / "Invited you…") and `invite` is true,
+	 * so it needs no "You:" prefix.
+	 */
+	lastMessage: { fromMe: boolean; invite: boolean; preview: string };
+}
+
+/** An invite's one-line preview, from the reader's side. */
+export function invitePreview(fromMe: boolean, groupName: string): string {
+	return fromMe ? `You invited them to join ${groupName}` : `Invited you to join ${groupName}`;
 }
 
 export const CONVERSATION_PREVIEW_LENGTH = 100;
@@ -561,7 +570,8 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 	const rows = db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.avatar_name, last.created_at AS last_at, last.sender_id, last.body,
-			        (SELECT COUNT(*) FROM attachments a WHERE a.direct_message_id = last.id) AS files
+			        (SELECT COUNT(*) FROM attachments a WHERE a.direct_message_id = last.id) AS files,
+			        g.name AS invite_group
 			 FROM (
 				SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_id, MAX(id) AS last_id
 				FROM direct_messages WHERE sender_id = ? OR recipient_id = ?
@@ -569,6 +579,8 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 			 ) c
 			 JOIN direct_messages last ON last.id = c.last_id
 			 JOIN users u ON u.id = c.other_id
+			 LEFT JOIN invites i ON i.id = last.invite_id
+			 LEFT JOIN groups g ON g.id = i.group_id
 			 ORDER BY c.last_id DESC`
 		)
 		.all(userId, userId, userId) as unknown as {
@@ -580,12 +592,22 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 		sender_id: number;
 		body: string;
 		files: number;
+		invite_group: string | null;
 	}[];
-	return rows.map((r) => ({
-		user: { id: r.id, handle: r.handle, displayName: r.display_name, avatar: r.avatar_name },
-		lastMessageAt: r.last_at,
-		lastMessage: { fromMe: r.sender_id === userId, preview: previewText(r.body, r.files) }
-	}));
+	return rows.map((r) => {
+		const fromMe = r.sender_id === userId;
+		// An invite's stored text is worded for its recipient; describe it from the reader's side.
+		const invite = r.invite_group !== null;
+		return {
+			user: { id: r.id, handle: r.handle, displayName: r.display_name, avatar: r.avatar_name },
+			lastMessageAt: r.last_at,
+			lastMessage: {
+				fromMe,
+				invite,
+				preview: invite ? invitePreview(fromMe, r.invite_group!) : previewText(r.body, r.files)
+			}
+		};
+	});
 }
 
 export function listDirectMessages(
