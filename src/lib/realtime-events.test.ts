@@ -27,6 +27,8 @@ describe('parseEvent', () => {
 	it('decodes known events', () => {
 		expect(parseEvent(JSON.stringify(channelEvent))).toEqual(channelEvent);
 		expect(parseEvent(JSON.stringify(dmEvent))).toEqual(dmEvent);
+		const page = { type: 'page', from: { id: 1, handle: 'a', displayName: 'A', avatar: null }, at: 5 };
+		expect(parseEvent(JSON.stringify(page))).toEqual(page);
 	});
 	it.each([['not json'], [JSON.stringify({ type: 'other' })], [JSON.stringify(null)], ['42'], [new ArrayBuffer(2)]])(
 		'ignores %j',

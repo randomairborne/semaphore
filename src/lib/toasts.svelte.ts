@@ -14,7 +14,16 @@ export function dismissToast(id: number): void {
 
 /** Show an error popup that dismisses itself after a while (or when closed). */
 export function showError(message: string): void {
+	show(message, 'error');
+}
+
+/** Show an informational popup (something worked, or needs no action), dismissed the same way. */
+export function showInfo(message: string): void {
+	show(message, 'info');
+}
+
+function show(message: string, kind: Toast['kind']): void {
 	const id = nextId++;
-	toasts.list = addToast(toasts.list, { id, message, kind: 'error' });
+	toasts.list = addToast(toasts.list, { id, message, kind });
 	setTimeout(() => dismissToast(id), TOAST_DURATION_MS);
 }

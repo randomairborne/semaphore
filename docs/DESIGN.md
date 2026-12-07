@@ -187,6 +187,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/avatars/[name]` | Serve someone's current profile picture to any logged-in user (§6.11) |
 | `/realtime` | WebSocket for live updates (§6.9). Not a SvelteKit route: handled on the HTTP server's `upgrade` event |
 | `PUT /api/group-order` | Save the user's tab order (JSON; checks `Origin` itself, §7) |
+| `POST /api/page` | Page someone you share a group with (JSON `{ userId }`; checks `Origin` itself; §6.12) |
 
 ---
 
@@ -281,12 +282,28 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - `channel-message` `{ groupId, channelId, message }`, to every member of the group;
   - `direct-message` `{ senderId, recipientId, message }`, to both people (this includes invite DMs);
   - `mention` `{ notice }`, to the person mentioned.
+  - `page` `{ from, at }`, to the person paged (§6.12).
 - **Recipients are looked up when sending**, so removing someone from a group stops their updates at once. A message is the same `Message` / `DirectMessage` shape the pages load, so it renders identically.
 - **Publishing:** the `send` actions (channel and DM) and the group `invite` action call `publishChannelMessage` / `publishDirectMessage` after the write commits. Publishing logs errors and never throws, because the message is already saved.
 - **Heartbeat** every 30s: each socket is pinged, and one that didn't answer the previous ping is dropped. Its session is also re-checked, and if it has ended (logged out anywhere) the socket closes with code 4401. The ping also stops proxies timing out idle sockets.
 - **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
 - **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
+
+### 6.12 Paging
+- **Starting a page:**
+  - Clicking a member's name, in a channel's members panel or the group page's member list, opens a menu (`MemberMenu.svelte`, a native `<details>`) with **Send a message** and **Page**. Your own name is plain text.
+  - **Page** posts to `/api/page`, and the result is shown in a popup: "Paged X", "X doesn't have Semaphore open", or the error.
+- **Server (`paging.ts`):**
+  - Only people who share a group can page each other (404 otherwise, which looks the same as an unknown user).
+  - A pair can page once per `PAGE_COOLDOWN_MS` (30 s): 429 with `Retry-After`. The in-memory `PageLimiter` is fine, as the app is one process (§1).
+  - The `page` event goes to every open socket of the person. If they have none, the pager is told and the cooldown isn't used up.
+- **Receiving one (`PageAlert.svelte` in the root layout):**
+  - A full-screen alert dialog: "X needs you", with **Open conversation** (to the DM) and **Dismiss**.
+  - Several pages stack, and a repeat from the same person replaces their earlier one.
+  - Escape dismisses it, but a backdrop click doesn't (it's meant to be noticed).
+  - If the tab is hidden and notifications are allowed, a browser notification is raised too (`requireInteraction`).
+- **Not synced across tabs:** dismissing in one tab doesn't dismiss the others.
 
 ### 6.11 Profile pictures
 - **Storage:**
@@ -323,7 +340,7 @@ One breakpoint, `max-width: 760px` (`NARROW_SCREEN` in `drawer.ts`; a test keeps
 
 ## 7. Security notes (summary)
 
-- **CSRF:** SvelteKit checks `Origin` for form submissions, which needs `[server] origin` set correctly in production. JSON endpoints that change state check it themselves with `isSameOrigin` (`PUT /api/group-order`). The `/realtime` handshake checks `Origin` too (`originAllowed`). WebSockets ignore the same-origin policy, and the Lax session cookie still goes along from other origins on the same site.
+- **CSRF:** SvelteKit checks `Origin` for form submissions, which needs `[server] origin` set correctly in production. JSON endpoints that change state check it themselves with `isSameOrigin` (`PUT /api/group-order`, `POST /api/page`). The `/realtime` handshake checks `Origin` too (`originAllowed`). WebSockets ignore the same-origin policy, and the Lax session cookie still goes along from other origins on the same site.
 - **Open redirects:** `safeRedirectPath` only allows same-site paths under an expected prefix. Invite tokens are format-checked before being put in a URL.
 - **Enumeration:** non-members get 404 for groups, channels and files. Login gives the same message and timing for unknown emails. Signup may reveal that an email exists (accepted).
 - **Uploads:** random storage names, sniffed types, forced download for non-images, nosniff plus a sandbox CSP, a streaming size limit, and access checks per request.

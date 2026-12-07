@@ -1,13 +1,15 @@
 /** The root layout and home page, invite links, and the group-order JSON endpoint. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGroup, inviteToGroup, listGroupsForUser, sendDirectMessage } from '#lib/server/chat.ts';
+import { createGroup, inviteToGroup, listGroupsForUser, respondToInvite, sendDirectMessage } from '#lib/server/chat.ts';
 import { createInviteLink, revokeInviteLink } from '#lib/server/invite-links.ts';
-import { ORIGIN, event, failMessage, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
+import { getHub } from '#lib/server/realtime.ts';
+import { ORIGIN, event, failMessage, formRequest, listen, okValue, outcome } from '#lib/server/route-test-utils.ts';
 import { disposeInstance, freshInstance, getDb } from '#lib/server/test-instance.ts';
 import { makeUser } from '#lib/server/test-utils.ts';
 import * as rootLayout from './+layout.server';
 import * as home from './+page.server';
 import * as groupOrder from './api/group-order/+server';
+import * as pageApi from './api/page/+server';
 import * as invite from './invite/[token]/+page.server';
 
 vi.mock('#lib/server/instance.ts', () => import('#lib/server/test-instance.ts'));
@@ -163,6 +165,74 @@ describe('invite link page', () => {
 			kind: 'fail',
 			status: 404
 		});
+	});
+});
+
+describe('POST /api/page', () => {
+	const stops: (() => void)[] = [];
+	// The cooldown is process-wide; start each test without one (user ids repeat across tests).
+	beforeEach(() => delete (globalThis as Record<symbol, unknown>)[Symbol.for('semaphore.paging.limiter')]);
+	afterEach(() => stops.splice(0).forEach((s) => s()));
+
+	const post = (body: unknown, opts: { user?: ReturnType<typeof makeUser> | null; origin?: string } = {}) =>
+		pageApi.POST(
+			event({
+				user: opts.user ?? null,
+				request: new Request(`${ORIGIN}/api/page`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', origin: opts.origin ?? ORIGIN },
+					body: typeof body === 'string' ? body : JSON.stringify(body)
+				})
+			})
+		) as Promise<Response>;
+
+	/** Two people in a group, the second with a tab open (recording what it's sent). */
+	function pair() {
+		const ada = makeUser(getDb(), 'ada');
+		const bob = makeUser(getDb(), 'bob');
+		const group = createGroup(getDb(), ada.id, 'Crew');
+		respondToInvite(getDb(), bob.id, inviteToGroup(getDb(), ada.id, group.id, 'bob').inviteId, true);
+		const tab = listen(getHub(), bob.id);
+		stops.push(tab.stop);
+		return { ada, bob, tab };
+	}
+
+	it('pages a fellow member, who gets the alert in their open tab', async () => {
+		const { ada, bob, tab } = pair();
+		const res = await post({ userId: bob.id }, { user: ada });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ delivered: 1, to: { id: bob.id } });
+		expect(tab.sent).toMatchObject([{ type: 'page', from: { id: ada.id, displayName: 'ada' } }]);
+	});
+
+	it('429 with Retry-After when paging the same person again too soon', async () => {
+		const { ada, bob } = pair();
+		await post({ userId: bob.id }, { user: ada });
+		const again = await post({ userId: bob.id }, { user: ada });
+		expect(again.status).toBe(429);
+		expect(Number(again.headers.get('retry-after'))).toBeGreaterThan(0);
+	});
+
+	it('401 when not logged in, 403 cross-site', async () => {
+		const { ada, bob } = pair();
+		expect((await post({ userId: bob.id })).status).toBe(401);
+		expect((await post({ userId: bob.id }, { user: ada, origin: 'https://evil.example' })).status).toBe(403);
+	});
+
+	it.each([['not JSON', 'nope'], ['no userId', {}], ['a non-integer id', { userId: '7' }], ['a non-positive id', { userId: 0 }]])(
+		'400 for %s',
+		async (_, body) => {
+			const { ada } = pair();
+			expect((await post(body, { user: ada })).status).toBe(400);
+		}
+	);
+
+	it('404 for someone you share no group with', async () => {
+		const { ada } = pair();
+		const stranger = makeUser(getDb(), 'stranger');
+		const res = await post({ userId: stranger.id }, { user: ada });
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({ error: 'You can only page people in your groups.' });
 	});
 });
 

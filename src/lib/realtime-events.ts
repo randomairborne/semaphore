@@ -4,6 +4,7 @@
  */
 import type { DirectMessage, Message } from './server/chat';
 import type { MentionNotice } from './server/mentions';
+import type { PublicUser } from './server/types';
 
 /** Where the socket lives. Must match `REALTIME_PATH` in server/realtime-bridge.ts (tested). */
 export const REALTIME_PATH = '/realtime';
@@ -17,9 +18,11 @@ export type RealtimeEvent =
 	/** A new direct message (including an invite): sent to both people in the conversation. */
 	| { type: 'direct-message'; senderId: number; recipientId: number; message: DirectMessage }
 	/** The receiving user was @mentioned. */
-	| { type: 'mention'; notice: MentionNotice };
+	| { type: 'mention'; notice: MentionNotice }
+	/** Someone paged the receiving user: they're needed (shown as a full-screen alert). */
+	| { type: 'page'; from: PublicUser; at: number };
 
-const TYPES = new Set<string>(['channel-message', 'direct-message', 'mention']);
+const TYPES = new Set<string>(['channel-message', 'direct-message', 'mention', 'page']);
 
 /** Decode one socket frame; anything that isn't a known event is ignored (null). */
 export function parseEvent(data: unknown): RealtimeEvent | null {

@@ -12,6 +12,9 @@
 	import GroupTabs from '#lib/components/GroupTabs.svelte';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
 	import ImageViewer from '#lib/components/ImageViewer.svelte';
+	import PageAlert from '#lib/components/PageAlert.svelte';
+	import { receivePage } from '#lib/paging.svelte.ts';
+	import { avatarUrl } from '#lib/avatars.ts';
 	import Toasts from '#lib/components/Toasts.svelte';
 	import {
 		notificationPermission,
@@ -43,6 +46,10 @@
 		if (userId === undefined) return;
 		const stopListening = onRealtime((event) => {
 			if (event.type === 'mention') notify(event.notice);
+			if (event.type === 'page') {
+				receivePage({ from: event.from, at: event.at });
+				notifyPage(event.from);
+			}
 		});
 		// After a drop, reload the page's data to pick up anything sent while disconnected.
 		const disconnect = connectRealtime({ onReconnect: () => refreshAll() });
@@ -61,6 +68,21 @@
 		n.onclick = () => {
 			window.focus();
 			goto(url);
+			n.close();
+		};
+	}
+
+	/** A page also raises a browser notification when this tab isn't in view (the alert waits inside). */
+	function notifyPage(from: { id: number; displayName: string; avatar: string | null }) {
+		if (notificationPermission.value !== 'granted' || document.visibilityState === 'visible') return;
+		const n = new Notification(`${from.displayName} needs you`, {
+			body: 'You were paged in Semaphore.',
+			tag: `semaphore-page-${from.id}`,
+			icon: from.avatar ? avatarUrl(from.avatar) : '/favicon.svg',
+			requireInteraction: true
+		});
+		n.onclick = () => {
+			window.focus();
 			n.close();
 		};
 	}
@@ -117,6 +139,7 @@
 	</div>
 	<NewGroupDialog />
 	<ImageViewer />
+	<PageAlert />
 {:else}
 	{@render children()}
 {/if}

@@ -4,6 +4,7 @@
 	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
 	import Attachments from '#lib/components/Attachments.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import MemberMenu from '#lib/components/MemberMenu.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
@@ -126,7 +127,7 @@
 			{#each data.members as m (m.id)}
 				<li>
 					<Avatar user={m} size={22} />
-					<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
+					<MemberMenu member={m} selfId={data.user?.id} />
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
 					{#if data.isOwner && m.role !== 'owner'}
 						<!-- The group creator can remove people from here too (same action as the group page). -->
