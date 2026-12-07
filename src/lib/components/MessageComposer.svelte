@@ -72,7 +72,7 @@
 >
 	{#if files}
 		<label class="attach" title="Attach files (up to {formatBytes(files.maxBytes)} each)">
-			<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"
+			<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"
 				><path
 					d="M10.5 4.5 5.8 9.2a1.4 1.4 0 0 0 2 2l5-5a2.6 2.6 0 0 0-3.7-3.7l-5 5a3.8 3.8 0 0 0 5.4 5.4L14 8.4"
 					fill="none"
@@ -86,7 +86,7 @@
 		</label>
 	{:else if filesOffReason}
 		<span class="attach disabled" title={filesOffReason} role="img" aria-label={filesOffReason}>
-			<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"
+			<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"
 				><path
 					d="M10.5 4.5 5.8 9.2a1.4 1.4 0 0 0 2 2l5-5a2.6 2.6 0 0 0-3.7-3.7l-5 5a3.8 3.8 0 0 0 5.4 5.4L14 8.4M2 2l12 12"
 					fill="none"
