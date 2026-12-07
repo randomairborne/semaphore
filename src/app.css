@@ -100,6 +100,15 @@ button.icon:hover { color: var(--error); }
 .composer textarea { width: 100%; resize: none; }
 .chat > .error, .composer-error { padding: 0 1.25rem; margin: 0.25rem 0 0.5rem; }
 
+/* home page: direct message list */
+.conversations { list-style: none; padding: 0; margin: 0 0 0.9rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.conversations li + li { border-top: 1px solid var(--border); }
+.conversations a { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem 0.8rem; color: inherit; text-decoration: none; min-width: 0; }
+.conversations a:hover, .conversations a:focus-visible { background: #f1f2f5; }
+.convo-head { display: flex; gap: 0.5rem; align-items: baseline; }
+.convo-head time { margin-left: auto; color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.convo-preview { color: var(--muted); font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* file uploads */
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .attach { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; flex-shrink: 0; border-radius: 6px; color: var(--muted); border: 1px solid var(--border); cursor: pointer; }

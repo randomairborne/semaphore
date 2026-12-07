@@ -1,8 +1,13 @@
 import { redirect } from '@sveltejs/kit';
-import { createGroup, findDmRecipient } from '#lib/server/chat.ts';
+import { createGroup, findDmRecipient, listConversations } from '#lib/server/chat.ts';
 import { failFrom, formString, requireUser } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+
+/** Members' home page lists their direct messages; guests get the landing page (no data). */
+export const load: PageServerLoad = ({ locals }) => ({
+	conversations: locals.user ? listConversations(getDb(), locals.user.id) : []
+});
 
 export const actions: Actions = {
 	createGroup: async ({ request, locals }) => {

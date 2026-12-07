@@ -174,7 +174,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Landing page (guest) / welcome + "Message someone" + About (member). Action `createGroup` (used by the + dialog), `startDm` |
+| `/` | Landing page (guest) / welcome page (member): their direct messages, a "message @handle" form, and About. Action `createGroup` (used by the + dialog), `startDm` |
 | `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
 | `/settings` | Change handle and display name; notification permission; shows own email |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
@@ -196,6 +196,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 
 ### 6.2 Direct messages
 - Started by `@handle`: from the welcome page, the DM sidebar, or a member list.
+- The welcome page lists your conversations, most recent first, each with a one-line preview of the latest message ("You: …" if it was yours). These come from `listConversations` / `previewText`; a message that is only files reads "Sent a file" or "Sent N files". The list reloads when a `direct-message` event arrives (§6.9).
 - A DM can carry files.
 - A DM invite to a group is a DM with `invite_id` set, rendered as an Accept/Decline card.
 
@@ -258,7 +259,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - **Heartbeat** every 30s: each socket is pinged, and one that didn't answer the previous ping is dropped. Its session is also re-checked, and if it has ended (logged out anywhere) the socket closes with code 4401. The ping also stops proxies timing out idle sockets.
 - **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
-- **Not live:** anything outside the open conversation (group tabs, channel list, DM list, the pending-invites badge, invite status changes). These update on navigation.
+- **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
 
 ---
 

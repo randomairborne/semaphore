@@ -50,6 +50,19 @@ export interface DirectMessage {
 export interface Conversation {
 	user: PublicUser;
 	lastMessageAt: number;
+	/** The most recent message, for a one-line preview. */
+	lastMessage: { fromMe: boolean; preview: string };
+}
+
+export const CONVERSATION_PREVIEW_LENGTH = 100;
+
+/** One line of text for a message: its body (shortened), or what it carried if it has no text. */
+export function previewText(body: string, fileCount: number): string {
+	const oneLine = body.replace(/\s+/g, ' ').trim();
+	if (!oneLine) return fileCount === 1 ? 'Sent a file' : fileCount > 1 ? `Sent ${fileCount} files` : '';
+	return oneLine.length > CONVERSATION_PREVIEW_LENGTH
+		? `${oneLine.slice(0, CONVERSATION_PREVIEW_LENGTH - 1)}…`
+		: oneLine;
 }
 
 // ---- validation -----------------------------------------------------------
@@ -524,25 +537,34 @@ export function sendDirectMessage(
 	});
 }
 
-/** Everyone the user has exchanged DMs with, most recent first. */
+/** Everyone the user has exchanged DMs with, most recent first, with the latest message. */
 export function listConversations(db: DB, userId: number): Conversation[] {
 	const rows = db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, MAX(dm.created_at) AS last_at, MAX(dm.id) AS last_id
-			 FROM direct_messages dm
-			 JOIN users u ON u.id = CASE WHEN dm.sender_id = ? THEN dm.recipient_id ELSE dm.sender_id END
-			 WHERE dm.sender_id = ? OR dm.recipient_id = ?
-			 GROUP BY u.id ORDER BY last_id DESC`
+			`SELECT u.id, u.handle, u.display_name, last.created_at AS last_at, last.sender_id, last.body,
+			        (SELECT COUNT(*) FROM attachments a WHERE a.direct_message_id = last.id) AS files
+			 FROM (
+				SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_id, MAX(id) AS last_id
+				FROM direct_messages WHERE sender_id = ? OR recipient_id = ?
+				GROUP BY other_id
+			 ) c
+			 JOIN direct_messages last ON last.id = c.last_id
+			 JOIN users u ON u.id = c.other_id
+			 ORDER BY c.last_id DESC`
 		)
 		.all(userId, userId, userId) as unknown as {
 		id: number;
 		handle: string;
 		display_name: string;
 		last_at: number;
+		sender_id: number;
+		body: string;
+		files: number;
 	}[];
 	return rows.map((r) => ({
 		user: { id: r.id, handle: r.handle, displayName: r.display_name },
-		lastMessageAt: r.last_at
+		lastMessageAt: r.last_at,
+		lastMessage: { fromMe: r.sender_id === userId, preview: previewText(r.body, r.files) }
 	}));
 }
 

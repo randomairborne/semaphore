@@ -1,11 +1,22 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { refreshAll } from '$app/navigation';
 	import Landing from '#lib/components/Landing.svelte';
 	import PointList from '#lib/components/PointList.svelte';
 	import { FEATURES, INTRO, PRIVACY } from '#lib/about.ts';
+	import { formatTime } from '#lib/format.ts';
+	import { onRealtime } from '#lib/realtime-client.ts';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
 	const dmError = $derived(form?.action === 'startDm' ? form.error : null);
+
+	// A new DM moves its conversation to the top and changes its preview: reload the list.
+	$effect(() => {
+		if (!data.user) return;
+		return onRealtime((event) => {
+			if (event.type === 'direct-message') refreshAll();
+		});
+	});
 </script>
 
 <svelte:head>
@@ -27,9 +38,28 @@
 		<!-- Only reached when JavaScript is off: the dialog's form then posts here directly. -->
 		{#if form?.action === 'createGroup' && form.error}<p class="error" role="alert">{form.error}</p>{/if}
 
-		<section>
-			<h2><label for="dm-handle">Direct message someone</label></h2>
+		<section aria-labelledby="dm-heading">
+			<h2 id="dm-heading">Direct messages</h2>
+			{#if data.conversations.length}
+				<ul class="conversations">
+					{#each data.conversations as convo (convo.user.id)}
+						<li>
+							<a href="/dm/{convo.user.id}">
+								<span class="convo-head">
+									<strong>{convo.user.displayName}</strong>
+									<span class="handle">@{convo.user.handle}</span>
+									<time>{formatTime(convo.lastMessageAt)}</time>
+								</span>
+								<span class="convo-preview">{convo.lastMessage.fromMe ? 'You: ' : ''}{convo.lastMessage.preview}</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="muted">No conversations yet. Group invites arrive here too.</p>
+			{/if}
 			<form method="POST" action="?/startDm" use:enhance={() => ({ update }) => update({ reset: false })} class="row">
+				<label for="dm-handle" class="visually-hidden">Direct message someone by @handle</label>
 				<input
 					id="dm-handle"
 					name="handle"

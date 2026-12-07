@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	CONVERSATION_PREVIEW_LENGTH,
 	MAX_MESSAGE_LENGTH,
+	previewText,
 	countPendingInvites,
 	createChannel,
 	createGroup,
@@ -249,11 +251,48 @@ describe('direct messages', () => {
 		expect(listConversations(db, alice.id).map((c) => c.user.id)).toEqual([bob.id, carol.id]);
 		expect(listConversations(db, bob.id).map((c) => c.user.id)).toEqual([alice.id]);
 	});
+	it('previews each conversation’s latest message, and who sent it', () => {
+		const { db, alice, bob, carol } = setup();
+		sendDirectMessage(db, alice.id, bob.id, 'old');
+		sendDirectMessage(db, bob.id, alice.id, 'see you\nthen');
+		sendDirectMessage(db, alice.id, carol.id, 'hi carol');
+		const [carolConvo, bobConvo] = listConversations(db, alice.id);
+		expect(bobConvo.lastMessage).toEqual({ fromMe: false, preview: 'see you then' });
+		expect(carolConvo.lastMessage).toEqual({ fromMe: true, preview: 'hi carol' });
+		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({ fromMe: true, preview: 'see you then' });
+		expect(JSON.stringify(listConversations(db, alice.id))).not.toMatch(/@example\.com|"email"/);
+	});
+	it('previews an invite, and a message that is only files', () => {
+		const { db, alice, bob, carol, group } = setup();
+		inviteToGroup(db, alice.id, group.id, 'bob');
+		expect(listConversations(db, bob.id)[0].lastMessage).toEqual({ fromMe: false, preview: 'Invited you to join Book Club' });
+		const file = (n: number) => ({ storedName: `${'a'.repeat(31)}${n}`, originalName: `f${n}.txt`, mimeType: 'text/plain', size: 1 });
+		sendDirectMessage(db, carol.id, alice.id, '', [file(1), file(2)]);
+		expect(listConversations(db, alice.id)[0].lastMessage).toEqual({ fromMe: false, preview: 'Sent 2 files' });
+	});
 	it('rejects messaging yourself or unknown users', () => {
 		const { db, alice } = setup();
 		expect(() => sendDirectMessage(db, alice.id, alice.id, 'hi')).toThrow(status(400));
 		expect(() => sendDirectMessage(db, alice.id, 999, 'hi')).toThrow(status(404));
 		expect(() => listDirectMessages(db, alice.id, 999)).toThrow(status(404));
+	});
+});
+
+describe('previewText', () => {
+	it('flattens whitespace onto one line', () => {
+		expect(previewText('  hello\n\n  there\t you ', 0)).toBe('hello there you');
+	});
+	it('shortens long text with an ellipsis', () => {
+		const preview = previewText('x'.repeat(500), 0);
+		expect(preview).toHaveLength(CONVERSATION_PREVIEW_LENGTH);
+		expect(preview.endsWith('…')).toBe(true);
+		expect(previewText('x'.repeat(CONVERSATION_PREVIEW_LENGTH), 0)).toBe('x'.repeat(CONVERSATION_PREVIEW_LENGTH));
+	});
+	it('describes a message that is only files', () => {
+		expect(previewText('', 1)).toBe('Sent a file');
+		expect(previewText('  ', 3)).toBe('Sent 3 files');
+		expect(previewText('caption', 3)).toBe('caption');
+		expect(previewText('', 0)).toBe('');
 	});
 });
 
