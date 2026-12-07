@@ -36,7 +36,7 @@
 			{@const mine = msg.senderId !== data.other.id}
 			<li>
 				<div class="meta">
-					<strong>{mine ? 'You' : data.other.displayName}</strong>
+					<strong>{mine ? data.user?.displayName : data.other.displayName}</strong>
 					<time>{formatTime(msg.createdAt)}</time>
 				</div>
 				{#if msg.invite}
