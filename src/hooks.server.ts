@@ -1,9 +1,10 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
-import { building } from '$app/env';
+import { building, dev } from '$app/env';
 import { SESSION_COOKIE, validateSession } from '#lib/server/auth.ts';
 import { startBackupSchedule } from '#lib/server/backup.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
+import { socketOrigin, startRealtime } from '#lib/server/realtime.ts';
 import { accessRedirect } from '#lib/server/routing.ts';
 import { sweepOrphanUploads } from '#lib/server/uploads.ts';
 import { formatBytes } from '#lib/files.ts';
@@ -34,6 +35,8 @@ export const init: ServerInit = () => {
 	// Leftovers from crashes or interrupted uploads that no message refers to.
 	const swept = sweepOrphanUploads(getDb(), uploads.directory);
 	if (swept.length) console.info(`[uploads] removed ${swept.length} unreferenced file(s)`);
+	// Live updates: server.ts (or Vite in dev) forwards /realtime WebSocket upgrades to this.
+	startRealtime({ getDb, origin: socketOrigin(config.server.origin, dev) });
 	if (config.backup.enabled) {
 		const { directory, intervalHours, keep } = config.backup;
 		console.info(`[backup] every ${intervalHours}h to ${directory}, keeping ${keep || 'all'}`);

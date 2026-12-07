@@ -81,7 +81,7 @@ export const FEATURES: Point[] = [
 export const DEPLOYMENT: Point[] = [
 	{
 		title: 'Put it behind HTTPS',
-		body: 'Semaphore doesn’t terminate TLS itself. Run it behind your existing reverse proxy (nginx, Caddy, IIS…) with your certificate. Browsers also require HTTPS for notifications.'
+		body: 'Semaphore doesn’t terminate TLS itself. Run it behind your existing reverse proxy (nginx, Caddy, IIS…) with your certificate, set to pass WebSocket connections through (that’s how messages arrive live). Browsers also require HTTPS for notifications.'
 	},
 	{
 		title: 'Encrypt the disk',

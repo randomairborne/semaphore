@@ -4,9 +4,24 @@
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
+	import { onRealtime } from '#lib/realtime-client.ts';
+	import { isChannelMessageFor, mergeById } from '#lib/realtime-events.ts';
+	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
+	let live = $state<PageProps['data']['messages']>([]);
+	const messages = $derived(mergeById(data.messages, live));
+	$effect(() => {
+		const groupId = data.group.id;
+		const channelId = data.channel.id;
+		live = [];
+		return onRealtime((event) => {
+			if (isChannelMessageFor(event, groupId, channelId)) live = [...live, event.message];
+		});
+	});
 	let showMembers = $state(true);
 	const myHandle = $derived(data.user?.handle);
 	const uploadsOn = $derived(data.uploads.serverEnabled && data.channel.uploadsEnabled);
@@ -43,8 +58,8 @@
 			</button>
 		</header>
 
-		<ol class="messages">
-			{#each data.messages as msg (msg.id)}
+		<ol class="messages" {@attach stickToBottom(data.channel.id)}>
+			{#each messages as msg (msg.id)}
 				{@const parts = splitMentions(msg.body)}
 				<li class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
 					<div class="meta">

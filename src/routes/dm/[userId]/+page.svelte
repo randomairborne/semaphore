@@ -3,9 +3,23 @@
 	import Attachments from '#lib/components/Attachments.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
+	import { onRealtime } from '#lib/realtime-client.ts';
+	import { isDirectMessageWith, mergeById } from '#lib/realtime-events.ts';
+	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
+	let live = $state<PageProps['data']['messages']>([]);
+	const messages = $derived(mergeById(data.messages, live));
+	$effect(() => {
+		const otherId = data.other.id;
+		live = [];
+		return onRealtime((event) => {
+			if (isDirectMessageWith(event, otherId)) live = [...live, event.message];
+		});
+	});
 </script>
 
 <svelte:head><title>{data.other.displayName} · Semaphore</title></svelte:head>
@@ -16,8 +30,8 @@
 		<span class="muted">@{data.other.handle}</span>
 	</header>
 
-	<ol class="messages">
-		{#each data.messages as msg (msg.id)}
+	<ol class="messages" {@attach stickToBottom(data.other.id)}>
+		{#each messages as msg (msg.id)}
 			{@const mine = msg.senderId !== data.other.id}
 			<li>
 				<div class="meta">

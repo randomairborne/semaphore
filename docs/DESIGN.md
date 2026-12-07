@@ -20,15 +20,16 @@ These are product promises or hard constraints. Several are enforced by tests; d
 | **The landing page text (`src/lib/about.ts`) must be true of the code.** | It's read by companies evaluating the product. | `src/lib/about.test.ts` checks specific claims (Argon2id, no encryption-at-rest claims, run recipes match the Dockerfile) |
 | **Write unit tests for everything testable.** | `AGENTS.md`. | — |
 | **Ask before adding non-Node dependencies** (system packages, Nix inputs). npm packages are fine. | `AGENTS.md`. The dev environment is a Nix flake. | — |
-| **One server, one process.** No horizontal scaling. | Explicitly not a goal; keeps everything (rate limits, polling) simple. | — |
+| **One server, one process.** No horizontal scaling. | Explicitly not a goal; keeps everything (rate limits, the live-update socket registry) simple and in memory. | — |
 
 ---
 
 ## 2. Architecture
 
 ```
-browser ──HTTP──▶ reverse proxy (TLS, admin's) ──▶ node server.ts
-                                                        │ loads config.toml, passes [server] to the adapter
+browser ──HTTP + WebSocket──▶ reverse proxy (TLS, admin's) ──▶ node server.ts
+                                                        │ loads config.toml, passes [server] to the adapter,
+                                                        │ forwards /realtime upgrades to the app (§6.9)
                                                         ▼
                                           @sveltejs/adapter-node (build/index.js)
                                                         │
@@ -44,9 +45,9 @@ browser ──HTTP──▶ reverse proxy (TLS, admin's) ──▶ node server.t
                                   data/chat.db + WAL                random names, see §6.6
 ```
 
-- **Stack:** SvelteKit 3 (Svelte 5 runes), TypeScript, `@sveltejs/adapter-node`, Node 26, SQLite via the built-in `node:sqlite`. Runtime npm dependencies: `smol-toml` (config) and `busboy` (streaming multipart). There are no native addons.
+- **Stack:** SvelteKit 3 (Svelte 5 runes), TypeScript, `@sveltejs/adapter-node`, Node 26, SQLite via the built-in `node:sqlite`. Runtime npm dependencies: `smol-toml` (config), `busboy` (streaming multipart) and `ws` (the live-update WebSocket server). There are no native addons.
 - **Domain logic lives in plain functions** in `src/lib/server/*.ts` that take a `db` as their first argument and throw `ChatError(status, message)`. Routes stay thin: they parse input, call the domain, and translate errors with `orError` (loads, giving an error page) or `failFrom` (actions, giving `fail()` with `{ error }`). This is what makes almost everything unit-testable against an in-memory database.
-- **Live updates are polling, not websockets.** The root layout calls `refreshAll()` every 3s while the tab is visible, and polls `/api/mentions` (including in hidden tabs) for notifications. This is simple and good enough for a single company.
+- **Live updates use a WebSocket** at `/realtime` (§6.9). Actions push new messages and mentions to the people allowed to see them, once the write has committed. There is no polling.
 
 ### 2.1 Startup (`node server.ts`)
 
@@ -57,9 +58,11 @@ browser ──HTTP──▶ reverse proxy (TLS, admin's) ──▶ node server.t
 5. `hooks.server.ts` `init()` then:
    - opens the database, applying migrations;
    - checks that the uploads folder is writable (failing loudly if not), and sweeps orphaned uploads;
+   - starts accepting `/realtime` sockets (`startRealtime`, §6.9);
    - starts the backup schedule.
+6. The adapter's module awaits `init` before it listens, and exports its `http.Server`. `server.ts` passes that server to `forwardUpgrades(server, 'reject')`, which sends WebSocket upgrades for `/realtime` to the app and refuses any others.
 
-Under `vite dev`, `instance.ts` finds the config itself (never reading `process.argv`, which belongs to Vite) and falls back to defaults.
+Under `vite dev`, `instance.ts` finds the config itself (never reading `process.argv`, which belongs to Vite) and falls back to defaults. A plugin in `vite.config.ts` calls `forwardUpgrades(..., 'ignore')` on Vite's server, leaving Vite's own hot-reload socket alone. In dev, `init` only runs on the first HTTP request, so until then `/realtime` answers 503 and clients retry.
 
 ### 2.2 Code map
 
@@ -80,9 +83,11 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/uploads.ts` | MIME sniffing, filename sanitising, safe response headers, orphan sweep |
 | `src/lib/server/backup.ts` | SQLite online backups, retention, schedule |
 | `src/lib/server/routing.ts` | Which paths need login, and where to go after login |
+| `src/lib/server/realtime.ts` | The `/realtime` socket: `Hub` (open sockets by user), handshake checks, heartbeat, `publishChannelMessage` / `publishDirectMessage` |
+| `src/lib/server/realtime-bridge.ts` | Hands the HTTP server's upgrades to the app's handler (run directly by Node from `server.ts`, §11) |
 | `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
 | `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
-| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `about.ts` (landing copy) |
+| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `about.ts` (landing copy) |
 | `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, …) |
 | `src/routes/` | Pages, actions and `+server.ts` endpoints (§5) |
 
@@ -177,7 +182,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
 | `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
-| `GET /api/mentions?after=` | New @mentions since a cursor (JSON) |
+| `/realtime` | WebSocket for live updates (§6.9). Not a SvelteKit route: handled on the HTTP server's `upgrade` event |
 | `PUT /api/group-order` | Save the user's tab order (JSON; checks `Origin` itself, §7) |
 
 ---
@@ -204,9 +209,9 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 ### 6.4 @mentions and notifications
 - `mentions.ts` (shared) parses `@handle` only as a standalone word, so emails don't match.
 - Mentions are recorded for group members only, never for yourself.
-- The client polls `/api/mentions?after=<cursor>`. The cursor is kept in localStorage per user, so a new client starts at "now" with no backlog.
-- It shows a browser `Notification` unless you're already viewing that channel. Permission is requested from a click: the top-bar button or Settings.
-- Tabs share the cursor, and notification tags dedupe, so one mention notifies once.
+- When a message is posted, each recorded mention is pushed to that user's sockets as a `mention` event (`mentionNoticesForMessage`, §6.9). Nothing is replayed: mentions made while you had no tab open never notify.
+- The root layout shows a browser `Notification` unless you're already viewing that channel. Permission is requested from a click: the top-bar button or Settings.
+- Every open tab gets the event, but they all use the same notification tag, so the browser shows one notification.
 - Removed members stop receiving mentions from that group.
 
 ### 6.5 Group tab order
@@ -239,13 +244,27 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 
 ### 6.8 Landing page
 - Guests at `/` see `Landing.svelte`, whose copy lives in `about.ts` (§1: it must stay true).
-- It covers the no-cloud positioning, privacy points, features, honest operating notes (TLS and disk encryption are the admin's job), and run recipes for Docker and from source.
+- It covers the no-cloud positioning, privacy points, features, honest operating notes (TLS, passing WebSockets through the proxy, and disk encryption are the admin's job), and run recipes for Docker and from source.
+
+### 6.9 Live updates (`/realtime` WebSocket)
+- **Wiring:** the handler lives in the app bundle (it needs the database and sessions), but the HTTP server belongs to `server.ts` or Vite. They meet through a global slot in `realtime-bridge.ts` (§2.1). The `Hub` is also kept on a global, so dev-server reloads don't lose open sockets.
+- **Handshake:** the `Origin` must equal `[server] origin` or, if that isn't set, match the request's `Host`. Under `vite dev` the configured origin is ignored (`socketOrigin`), as SvelteKit does for forms; otherwise a local `config.toml` with a production-style origin silently refused every dev socket (a real bug). Refused origins are logged once each. The session cookie is then checked with `validateSession`, because SvelteKit's `handle` never runs for upgrades. Failures get a plain 403 or 401.
+- **Events** (`realtime-events.ts`), sent as JSON, server to client only:
+  - `channel-message` `{ groupId, channelId, message }`, to every member of the group;
+  - `direct-message` `{ senderId, recipientId, message }`, to both people (this includes invite DMs);
+  - `mention` `{ notice }`, to the person mentioned.
+- **Recipients are looked up when sending**, so removing someone from a group stops their updates at once. A message is the same `Message` / `DirectMessage` shape the pages load, so it renders identically.
+- **Publishing:** the `send` actions (channel and DM) and the group `invite` action call `publishChannelMessage` / `publishDirectMessage` after the write commits. Publishing logs errors and never throws, because the message is already saved.
+- **Heartbeat** every 30s: each socket is pinged, and one that didn't answer the previous ping is dropped. Its session is also re-checked, and if it has ended (logged out anywhere) the socket closes with code 4401. The ping also stops proxies timing out idle sockets.
+- **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
+- **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
+- **Not live:** anything outside the open conversation (group tabs, channel list, DM list, the pending-invites badge, invite status changes). These update on navigation.
 
 ---
 
 ## 7. Security notes (summary)
 
-- **CSRF:** SvelteKit checks `Origin` for form submissions, which needs `[server] origin` set correctly in production. JSON endpoints that change state check it themselves with `isSameOrigin` (`PUT /api/group-order`).
+- **CSRF:** SvelteKit checks `Origin` for form submissions, which needs `[server] origin` set correctly in production. JSON endpoints that change state check it themselves with `isSameOrigin` (`PUT /api/group-order`). The `/realtime` handshake checks `Origin` too (`originAllowed`). WebSockets ignore the same-origin policy, and the Lax session cookie still goes along from other origins on the same site.
 - **Open redirects:** `safeRedirectPath` only allows same-site paths under an expected prefix. Invite tokens are format-checked before being put in a URL.
 - **Enumeration:** non-members get 404 for groups, channels and files. Login gives the same message and timing for unknown emails. Signup may reveal that an email exists (accepted).
 - **Uploads:** random storage names, sniffed types, forced download for non-images, nosniff plus a sandbox CSP, a streaming size limit, and access checks per request.
@@ -296,7 +315,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Domain tests** use `testDb()` (an in-memory DB with every migration applied) and `makeUser()`. `makeUser` inserts users directly with **one precomputed hash** instead of hashing per user; real signup is covered in `auth.test.ts`.
 - **Script tests** spawn the real `node server.ts` / `scripts/backup.ts` from temp folders.
 - **Avoid sleeps in tests.** Await the real thing instead (e.g. `startBackupSchedule(...).firstRun`). Fixed sleeps proved flaky under load.
-- **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`), but the components themselves are only checked by running the built server and inspecting responses.
+- **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`, `realtime-events.ts`, `realtime-client.ts` with a fake socket), but the components themselves are only checked by running the built server and inspecting responses.
 
 ---
 
@@ -312,7 +331,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Env vars:** these would be declared in `src/env.ts`. Semaphore deliberately has none.
 - **`ActionResult`:** results carry `location`, and `App.Error` includes `status`.
 - **Generated tsconfig:** `npm install` deletes the generated `node_modules/$app/tsconfig`; run `svelte-kit sync` (which `npm test` and `npm run check` already do).
-- **Shared code run directly by Node:** files used by `server.ts` / `scripts/` (`config.ts`, `backup.ts`, `files.ts`) must use **explicit `.ts` relative imports** and only TypeScript that type-stripping can run (no enums, no parameter properties).
+- **Shared code run directly by Node:** files used by `server.ts` / `scripts/` (`config.ts`, `backup.ts`, `files.ts`, `realtime-bridge.ts`) must use **explicit `.ts` relative imports** and only TypeScript that type-stripping can run (no enums, no parameter properties).
 
 ---
 
@@ -321,7 +340,8 @@ Relative paths resolve against the config file's folder. To add a setting:
 | Decision | Reason |
 | --- | --- |
 | `node:sqlite` instead of `better-sqlite3` | Built into Node 26; no native addon to compile in the Nix shell or in Docker |
-| Polling instead of websockets | One server, small audience; far simpler, works through any proxy |
+| ~~Polling instead of websockets~~ (replaced, see next row) | One server, small audience; far simpler, works through any proxy |
+| WebSockets (`ws` package) instead of polling | Owner's request: messages should arrive instantly, without a request every 3s from every tab. Live payloads rather than "something changed, refetch". No fallback poll; a reconnect triggers one refresh. Cost: the admin's proxy must forward upgrades. `ws` is a pure-JS npm package, so there are no native modules |
 | Domain functions take `db` and throw `ChatError` | Unit-testable without HTTP; consistent error mapping |
 | Handles for discovery, emails private | Owner requirement (§1) |
 | Creator-only channel management | Owner asked for creators to add/delete channels and groups |
@@ -341,7 +361,8 @@ Relative paths resolve against the config file's folder. To add a setting:
 
 - **Messages:** no editing or deleting, and no message search.
 - **Bans:** removed members can rejoin through someone else's link or a new invite.
-- **Notifications:** only while a Semaphore tab is open (no Web Push, by design); background tabs may be throttled to about a minute.
+- **Notifications:** only while a Semaphore tab is open (no Web Push, by design). Mentions made while no tab was connected are never notified.
+- **Live updates:** need the reverse proxy to forward WebSocket upgrades; without that, pages only update when reloaded. Only the open conversation and mentions are live (§6.9). There are no unread counts.
 - **Backups:** uploads aren't included in the automatic backups.
 - **Tab reordering:** HTML5 drag and drop doesn't work with touch. Keyboard reordering works, but there's no touch-specific gesture.
 - **`npm run dev`:** uses defaults when no `config.toml` exists, unlike production.
@@ -355,4 +376,4 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Git-ignored local state:** `config.toml` (local testing config), `data/`, `backups/`, `uploads/`, `build/`, `.svelte-kit/`.
 - **Commits:** stage files by name and review `git diff --cached --stat`. The owner also edits files (e.g. `flake.nix`), so don't sweep their changes into unrelated commits.
 - **Commit messages** end with the `Co-Authored-By` attribution line.
-- **Verifying a change:** build (`npm run build`), then start `node server.ts --config <temp config>` on a spare port and drive it with `curl`. Form actions need `Origin` and `x-sveltekit-action: true` headers; JSON endpoints need a matching `Origin`.
+- **Verifying a change:** build (`npm run build`), then start `node server.ts --config <temp config>` on a spare port and drive it with `curl`. Form actions need `Origin` and `x-sveltekit-action: true` headers; JSON endpoints need a matching `Origin`. To check live updates, connect with the `ws` package from a Node script, sending the session cookie and a matching `Origin`.

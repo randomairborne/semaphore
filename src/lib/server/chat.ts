@@ -326,6 +326,10 @@ export function listMessages(
 			) ORDER BY id ASC`
 		)
 		.all(channelId, limit) as unknown as MessageRow[];
+	return toMessages(db, rows);
+}
+
+function toMessages(db: DB, rows: MessageRow[]): Message[] {
 	const attachments = attachmentsFor(
 		db,
 		'message_id',
@@ -338,6 +342,34 @@ export function listMessages(
 		author: { id: r.user_id, displayName: r.display_name },
 		attachments: attachments.get(r.id) ?? []
 	}));
+}
+
+/**
+ * One channel message and where it was posted, for pushing it to the group's members as it
+ * arrives. No permission check: callers pass the id of a message they have just posted.
+ */
+export function getChannelMessage(
+	db: DB,
+	messageId: number
+): { groupId: number; channelId: number; message: Message } {
+	const row = db
+		.prepare(
+			`SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name,
+			        c.id AS channel_id, c.group_id
+			 FROM messages msg JOIN users u ON u.id = msg.user_id JOIN channels c ON c.id = msg.channel_id
+			 WHERE msg.id = ?`
+		)
+		.get(messageId) as (MessageRow & { channel_id: number; group_id: number }) | undefined;
+	if (!row) throw new ChatError(404, 'Message not found.');
+	return { groupId: row.group_id, channelId: row.channel_id, message: toMessages(db, [row])[0] };
+}
+
+/** Ids of everyone in the group (no permission check: for deciding who receives a push). */
+export function memberIds(db: DB, groupId: number): number[] {
+	const rows = db.prepare('SELECT user_id FROM group_members WHERE group_id = ?').all(groupId) as {
+		user_id: number;
+	}[];
+	return rows.map((r) => r.user_id);
 }
 
 /** Attachments of the given channel or direct messages, grouped by message id, in upload order. */
@@ -524,44 +556,65 @@ export function listDirectMessages(
 	const rows = db
 		.prepare(
 			`SELECT * FROM (
-				SELECT dm.id, dm.sender_id, dm.body, dm.created_at,
-				       i.id AS invite_id, i.group_id, i.status, g.name AS group_name
-				FROM direct_messages dm
-				LEFT JOIN invites i ON i.id = dm.invite_id
-				LEFT JOIN groups g ON g.id = i.group_id
+				SELECT ${DM_COLUMNS} ${DM_FROM}
 				WHERE (dm.sender_id = ? AND dm.recipient_id = ?) OR (dm.sender_id = ? AND dm.recipient_id = ?)
 				ORDER BY dm.id DESC LIMIT ?
 			) ORDER BY id ASC`
 		)
-		.all(userId, otherId, otherId, userId, limit) as unknown as {
-		id: number;
-		sender_id: number;
-		body: string;
-		created_at: number;
-		invite_id: number | null;
-		group_id: number | null;
-		status: InviteStatus | null;
-		group_name: string | null;
-	}[];
+		.all(userId, otherId, otherId, userId, limit) as unknown as DirectMessageRow[];
+	return { other, messages: toDirectMessages(db, rows) };
+}
+
+const DM_COLUMNS = `dm.id, dm.sender_id, dm.recipient_id, dm.body, dm.created_at,
+	i.id AS invite_id, i.group_id, i.status, g.name AS group_name`;
+const DM_FROM = `FROM direct_messages dm
+	LEFT JOIN invites i ON i.id = dm.invite_id
+	LEFT JOIN groups g ON g.id = i.group_id`;
+
+interface DirectMessageRow {
+	id: number;
+	sender_id: number;
+	recipient_id: number;
+	body: string;
+	created_at: number;
+	invite_id: number | null;
+	group_id: number | null;
+	status: InviteStatus | null;
+	group_name: string | null;
+}
+
+function toDirectMessages(db: DB, rows: DirectMessageRow[]): DirectMessage[] {
 	const attachments = attachmentsFor(
 		db,
 		'direct_message_id',
 		rows.map((r) => r.id)
 	);
-	return {
-		other,
-		messages: rows.map((r) => ({
-			id: r.id,
-			senderId: r.sender_id,
-			body: r.body,
-			createdAt: r.created_at,
-			invite:
-				r.invite_id !== null && r.group_id !== null
-					? { id: r.invite_id, groupId: r.group_id, groupName: r.group_name!, status: r.status! }
-					: null,
-			attachments: attachments.get(r.id) ?? []
-		}))
-	};
+	return rows.map((r) => ({
+		id: r.id,
+		senderId: r.sender_id,
+		body: r.body,
+		createdAt: r.created_at,
+		invite:
+			r.invite_id !== null && r.group_id !== null
+				? { id: r.invite_id, groupId: r.group_id, groupName: r.group_name!, status: r.status! }
+				: null,
+		attachments: attachments.get(r.id) ?? []
+	}));
+}
+
+/**
+ * One direct message and its two participants, for pushing it to them as it arrives. No
+ * permission check: callers pass the id of a message they have just sent.
+ */
+export function getDirectMessage(
+	db: DB,
+	id: number
+): { senderId: number; recipientId: number; message: DirectMessage } {
+	const row = db.prepare(`SELECT ${DM_COLUMNS} ${DM_FROM} WHERE dm.id = ?`).get(id) as
+		| DirectMessageRow
+		| undefined;
+	if (!row) throw new ChatError(404, 'Message not found.');
+	return { senderId: row.sender_id, recipientId: row.recipient_id, message: toDirectMessages(db, [row])[0] };
 }
 
 // ---- invites --------------------------------------------------------------
@@ -575,7 +628,7 @@ export function inviteToGroup(
 	inviterId: number,
 	groupId: number,
 	inviteeHandle: string
-): { inviteId: number; invitee: PublicUser } {
+): { inviteId: number; directMessageId: number; invitee: PublicUser } {
 	const group = getGroupForMember(db, groupId, inviterId);
 	const invitee = findPublicUserByHandle(db, inviteeHandle);
 	if (!invitee) throw new ChatError(404, `No user called @${inviteeHandle.replace(/^@/, '')}.`);
@@ -596,10 +649,12 @@ export function inviteToGroup(
 				invitee.id
 			).lastInsertRowid
 		);
-		db.prepare(
-			'INSERT INTO direct_messages (sender_id, recipient_id, body, invite_id) VALUES (?, ?, ?, ?)'
-		).run(inviterId, invitee.id, `Invited you to join ${group.name}`, inviteId);
-		return { inviteId, invitee };
+		const directMessageId = Number(
+			db
+				.prepare('INSERT INTO direct_messages (sender_id, recipient_id, body, invite_id) VALUES (?, ?, ?, ?)')
+				.run(inviterId, invitee.id, `Invited you to join ${group.name}`, inviteId).lastInsertRowid
+		);
+		return { inviteId, directMessageId, invitee };
 	});
 }
 

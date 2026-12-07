@@ -8,6 +8,8 @@ import {
 	deleteGroup,
 	findDmRecipient,
 	getChannelForMember,
+	getChannelMessage,
+	getDirectMessage,
 	getGroupForMember,
 	inviteToGroup,
 	isMember,
@@ -17,6 +19,7 @@ import {
 	listGroupsForUser,
 	listMembers,
 	listMessages,
+	memberIds,
 	normalizeChannelName,
 	postMessage,
 	removeMember,
@@ -251,6 +254,51 @@ describe('direct messages', () => {
 		expect(() => sendDirectMessage(db, alice.id, alice.id, 'hi')).toThrow(status(400));
 		expect(() => sendDirectMessage(db, alice.id, 999, 'hi')).toThrow(status(404));
 		expect(() => listDirectMessages(db, alice.id, 999)).toThrow(status(404));
+	});
+});
+
+describe('single messages, for live updates', () => {
+	it('getChannelMessage returns the message as listed, plus where it was posted', () => {
+		const { db, alice, group, general } = setup();
+		const id = postMessage(db, alice.id, group.id, general.id, 'hello');
+		const got = getChannelMessage(db, id);
+		expect(got).toEqual({
+			groupId: group.id,
+			channelId: general.id,
+			message: listMessages(db, group.id, general.id, alice.id)[0]
+		});
+		expect(JSON.stringify(got)).not.toMatch(/@example\.com|"email"/);
+		expect(() => getChannelMessage(db, 9999)).toThrow(status(404));
+	});
+	it('getDirectMessage returns the message as listed, plus both participants', () => {
+		const { db, alice, bob } = setup();
+		const id = sendDirectMessage(db, alice.id, bob.id, 'psst');
+		const got = getDirectMessage(db, id);
+		expect(got).toEqual({
+			senderId: alice.id,
+			recipientId: bob.id,
+			message: listDirectMessages(db, bob.id, alice.id).messages[0]
+		});
+		expect(() => getDirectMessage(db, 9999)).toThrow(status(404));
+	});
+	it('getDirectMessage includes the invite on an invite DM', () => {
+		const { db, alice, bob, group } = setup();
+		const { inviteId, directMessageId } = inviteToGroup(db, alice.id, group.id, 'bob');
+		expect(getDirectMessage(db, directMessageId).message.invite).toEqual({
+			id: inviteId,
+			groupId: group.id,
+			groupName: 'Book Club',
+			status: 'pending'
+		});
+		expect(getDirectMessage(db, directMessageId).recipientId).toBe(bob.id);
+	});
+	it('memberIds lists everyone currently in the group', () => {
+		const { db, alice, bob, carol, group } = setup();
+		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob').inviteId, true);
+		expect(memberIds(db, group.id).sort()).toEqual([alice.id, bob.id].sort());
+		expect(memberIds(db, group.id)).not.toContain(carol.id);
+		removeMember(db, alice.id, group.id, bob.id);
+		expect(memberIds(db, group.id)).toEqual([alice.id]);
 	});
 });
 

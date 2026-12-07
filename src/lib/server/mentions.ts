@@ -37,20 +37,14 @@ export function recordMentions(db: DB, messageId: number, groupId: number, autho
 	return rows.map((r) => r.id);
 }
 
-/** Highest mention id for the user (0 if none): the starting cursor for a new client. */
-export function latestMentionId(db: DB, userId: number): number {
-	const row = db.prepare('SELECT MAX(id) AS id FROM mentions WHERE user_id = ?').get(userId) as { id: number | null };
-	return row.id ?? 0;
-}
-
 /**
- * Mentions of `userId` newer than `afterId`, oldest first. Only mentions in groups the user
- * still belongs to are returned, so someone removed from a group stops hearing from it.
+ * The mentions recorded for one message, each with the mentioned user's id, for notifying
+ * them as it's posted. Only users still in the group are included.
  */
-export function listMentionsSince(db: DB, userId: number, afterId: number, limit = 20): MentionNotice[] {
+export function mentionNoticesForMessage(db: DB, messageId: number): { userId: number; notice: MentionNotice }[] {
 	const rows = db
 		.prepare(
-			`SELECT mt.id, msg.id AS message_id, msg.body, msg.created_at,
+			`SELECT mt.id, mt.user_id, msg.id AS message_id, msg.body, msg.created_at,
 			        c.id AS channel_id, c.name AS channel_name, g.id AS group_id, g.name AS group_name,
 			        u.id AS author_id, u.handle AS author_handle, u.display_name AS author_name
 			 FROM mentions mt
@@ -59,11 +53,12 @@ export function listMentionsSince(db: DB, userId: number, afterId: number, limit
 			 JOIN groups g ON g.id = c.group_id
 			 JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = mt.user_id
 			 JOIN users u ON u.id = msg.user_id
-			 WHERE mt.user_id = ? AND mt.id > ?
-			 ORDER BY mt.id ASC LIMIT ?`
+			 WHERE mt.message_id = ?
+			 ORDER BY mt.id ASC`
 		)
-		.all(userId, afterId, limit) as unknown as {
+		.all(messageId) as unknown as {
 		id: number;
+		user_id: number;
 		message_id: number;
 		body: string;
 		created_at: number;
@@ -76,14 +71,17 @@ export function listMentionsSince(db: DB, userId: number, afterId: number, limit
 		author_name: string;
 	}[];
 	return rows.map((r) => ({
-		id: r.id,
-		messageId: r.message_id,
-		groupId: r.group_id,
-		groupName: r.group_name,
-		channelId: r.channel_id,
-		channelName: r.channel_name,
-		author: { id: r.author_id, handle: r.author_handle, displayName: r.author_name },
-		preview: r.body.length > MENTION_PREVIEW_LENGTH ? `${r.body.slice(0, MENTION_PREVIEW_LENGTH - 1)}…` : r.body,
-		createdAt: r.created_at
+		userId: r.user_id,
+		notice: {
+			id: r.id,
+			messageId: r.message_id,
+			groupId: r.group_id,
+			groupName: r.group_name,
+			channelId: r.channel_id,
+			channelName: r.channel_name,
+			author: { id: r.author_id, handle: r.author_handle, displayName: r.author_name },
+			preview: r.body.length > MENTION_PREVIEW_LENGTH ? `${r.body.slice(0, MENTION_PREVIEW_LENGTH - 1)}…` : r.body,
+			createdAt: r.created_at
+		}
 	}));
 }

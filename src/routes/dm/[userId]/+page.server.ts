@@ -3,6 +3,7 @@ import { listDirectMessages, respondToInvite, sendDirectMessage } from '#lib/ser
 import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
+import { getHub, publishDirectMessage } from '#lib/server/realtime.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -19,6 +20,7 @@ export const actions: Actions = {
 	send: async ({ request, params, locals }) => {
 		const { uploads } = getConfig();
 		let stored: string[] = [];
+		let messageId: number;
 		try {
 			const recipientId = parseId(params.userId);
 			const { fields, files } = await receiveUpload(request, {
@@ -27,12 +29,13 @@ export const actions: Actions = {
 				filesRefused: uploads.enabled ? null : 'File uploads are turned off on this server.'
 			});
 			stored = files.map((f) => f.storedName);
-			sendDirectMessage(getDb(), locals.user!.id, recipientId, fields.body ?? '', files);
+			messageId = sendDirectMessage(getDb(), locals.user!.id, recipientId, fields.body ?? '', files);
 		} catch (err) {
 			// Don't leave files on disk for a message that was never sent.
 			removeStoredFiles(uploads.directory, stored);
 			return failFrom(err, { action: 'send' });
 		}
+		publishDirectMessage(getDb(), getHub(), messageId);
 	},
 	respond: async ({ request, locals }) => {
 		const data = await request.formData();

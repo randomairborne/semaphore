@@ -15,7 +15,7 @@ Semaphore is self-hosted team chat, meant to run on your own servers. There is n
 - The group creator can **remove members**. This also revokes the invite links that person made for the group. It is not a ban, so they can be invited back.
 - **Images and files** can be attached to channel messages and direct messages (up to 10 per message). Uploads stream straight to disk, so even large files don't use much memory. Files are limited to `[uploads] max_file_size_mb`, and the browser checks the size before uploading. Images are shown inline; other files are download links. Group creators can switch uploads off per channel from the channel header. If sending fails, a popup says why, and the message and its files stay so you can fix it and resend. See [Uploads](#uploads).
 - **@mentions** of group members are highlighted. The mentioned person gets a browser notification (Notification API) if they allowed it, either from the top-bar prompt or under Settings.
-- New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
+- New messages appear **live**, over a WebSocket at `/realtime`: in the channel or conversation you have open, and as @mention notifications. Other pages (tabs, the DM list, the invites badge) update when you navigate. Your reverse proxy must pass WebSockets through; see [Reverse proxy and live updates](#reverse-proxy-and-live-updates).
 
 ## Commands
 
@@ -96,6 +96,22 @@ Backups use SQLite's own Online Backup API (through `node:sqlite`'s `backup()`).
 - **Turning uploads off:** with `enabled = false`, nobody can upload, but existing files are still served. Group creators can also turn uploads off for a single channel; files already posted there stay. DMs follow the server-wide setting only.
 - **Errors:** with JavaScript on, every send failure becomes a popup: files that are too large, too many or empty (caught before uploading), refusals, oversized requests and lost connections. The message and its files stay in place. Without JavaScript, the error is shown under the message box.
 
+## Reverse proxy and live updates
+
+Each open Semaphore tab keeps a WebSocket to `/realtime`, which is how new messages and mention notifications arrive. The proxy in front of Semaphore must forward the upgrade, or nothing updates live (pages still work, and show new messages when reloaded). Caddy does this by default. For nginx:
+
+```nginx
+location / {
+	proxy_pass http://127.0.0.1:3000;
+	proxy_http_version 1.1;
+	proxy_set_header Upgrade $http_upgrade;
+	proxy_set_header Connection $connection_upgrade;  # map $http_upgrade → "upgrade" / "close"
+	proxy_set_header Host $host;
+}
+```
+
+The server pings each socket every 30 seconds, so a proxy's idle timeout of 60 seconds or more (nginx's default) is enough. Sockets are only accepted from pages on `[server] origin` (or, if that isn't set, from the host the request was sent to).
+
 ## Docker
 
 Every push to `main` publishes `ghcr.io/randomairborne/semaphore:latest` for `linux/amd64` and `linux/arm64`. A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` and `X`. See `.github/workflows/docker.yml`.
@@ -113,7 +129,7 @@ docker run -d --name semaphore -p 3000:3000 \
 - The database is in the `/data` volume and backups go to `/backups`.
 - The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
 - Take a backup on demand with `docker exec semaphore npm run backup`.
-- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Set `[server] origin` and `address_header` in your config (see above).
+- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Set `[server] origin` and `address_header` in your config (see above). The proxy must also pass WebSocket upgrades through to `/realtime` (see [Reverse proxy and live updates](#reverse-proxy-and-live-updates)).
 
 ## Layout
 
@@ -125,8 +141,9 @@ docker run -d --name semaphore -p 3000:3000 \
 | `src/lib/server/chat.ts` | Groups, channels, messages, DMs, invites, plus permission checks |
 | `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
 | `src/lib/server/invite-links.ts` | Invite links: create, preview, redeem, revoke |
-| `src/lib/mentions.ts`, `src/lib/server/mentions.ts` | Parsing @mentions; recording them and listing them for notifications |
-| `src/routes/api/mentions/+server.ts` | JSON endpoint the page polls for new mentions |
+| `src/lib/mentions.ts`, `src/lib/server/mentions.ts` | Parsing @mentions; recording them and building their notifications |
+| `src/lib/server/realtime.ts`, `src/lib/server/realtime-bridge.ts` | Live updates: the `/realtime` WebSocket, and pushing new messages and mentions to it |
+| `src/lib/realtime-client.ts`, `src/lib/realtime-events.ts` | The browser's end of the socket, and the event types both sides share |
 | `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
 | `src/lib/server/config.ts` | Loads and validates `config.toml` |
 | `src/lib/server/multipart.ts` | Streams uploaded files from a request straight to disk |

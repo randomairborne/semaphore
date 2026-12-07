@@ -2,6 +2,7 @@ import { getChannelForMember, listMessages, postMessage, setChannelUploads } fro
 import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
+import { getHub, publishChannelMessage } from '#lib/server/realtime.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -21,6 +22,7 @@ export const actions: Actions = {
 	send: async ({ request, params, locals }) => {
 		const { uploads } = getConfig();
 		let stored: string[] = [];
+		let messageId: number;
 		try {
 			const groupId = parseId(params.groupId);
 			const channelId = parseId(params.channelId);
@@ -37,12 +39,13 @@ export const actions: Actions = {
 				filesRefused
 			});
 			stored = files.map((f) => f.storedName);
-			postMessage(getDb(), locals.user!.id, groupId, channelId, fields.body ?? '', files);
+			messageId = postMessage(getDb(), locals.user!.id, groupId, channelId, fields.body ?? '', files);
 		} catch (err) {
 			// Don't leave files on disk for a message that was never posted.
 			removeStoredFiles(uploads.directory, stored);
 			return failFrom(err, { action: 'send' });
 		}
+		publishChannelMessage(getDb(), getHub(), messageId);
 	},
 	setUploads: async ({ request, params, locals }) => {
 		const enabled = formString(await request.formData(), 'enabled') === 'true';

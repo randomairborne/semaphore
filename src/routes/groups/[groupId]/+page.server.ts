@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { createChannel, deleteChannel, deleteGroup, inviteToGroup, removeMember } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
+import { getHub, publishDirectMessage } from '#lib/server/realtime.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import {
 	createInviteLink,
@@ -81,7 +82,8 @@ export const actions: Actions = {
 	invite: async ({ request, params, locals }) => {
 		const handle = formString(await request.formData(), 'handle');
 		try {
-			const { invitee } = inviteToGroup(getDb(), locals.user!.id, parseId(params.groupId), handle);
+			const { invitee, directMessageId } = inviteToGroup(getDb(), locals.user!.id, parseId(params.groupId), handle);
+			publishDirectMessage(getDb(), getHub(), directMessageId);
 			return { action: 'invite' as const, invited: invitee.displayName };
 		} catch (err) {
 			return failFrom(err, { action: 'invite', handle });

@@ -8,7 +8,7 @@ import {
 	removeMember,
 	respondToInvite
 } from './chat';
-import { MENTION_PREVIEW_LENGTH, latestMentionId, listMentionsSince } from './mentions';
+import { MENTION_PREVIEW_LENGTH, mentionNoticesForMessage } from './mentions';
 import { makeUser, testDb } from './test-utils';
 
 function setup() {
@@ -26,8 +26,10 @@ describe('mentions', () => {
 	it('notifies a mentioned group member with context', () => {
 		const { db, alice, bob, group, ch } = setup();
 		const messageId = postMessage(db, alice.id, group.id, ch.id, 'hey @MN_Bob, thoughts?');
-		const [m] = listMentionsSince(db, bob.id, 0);
-		expect(m).toMatchObject({
+		const notices = mentionNoticesForMessage(db, messageId);
+		expect(notices).toHaveLength(1);
+		expect(notices[0].userId).toBe(bob.id);
+		expect(notices[0].notice).toMatchObject({
 			messageId,
 			groupId: group.id,
 			groupName: 'Book Club',
@@ -36,51 +38,52 @@ describe('mentions', () => {
 			author: { id: alice.id, handle: 'mn_alice', displayName: 'mn_alice' },
 			preview: 'hey @MN_Bob, thoughts?'
 		});
-		expect(JSON.stringify(m)).not.toMatch(/@example\.com|"email"/);
+		expect(JSON.stringify(notices)).not.toMatch(/@example\.com|"email"/);
 	});
 	it('ignores self-mentions, non-members and unknown handles', () => {
-		const { db, alice, carol, group, ch } = setup();
-		postMessage(db, alice.id, group.id, ch.id, '@mn_alice @mn_carol @nobody_here');
-		expect(listMentionsSince(db, alice.id, 0)).toEqual([]);
-		expect(listMentionsSince(db, carol.id, 0)).toEqual([]);
+		const { db, alice, group, ch } = setup();
+		const messageId = postMessage(db, alice.id, group.id, ch.id, '@mn_alice @mn_carol @nobody_here');
+		expect(mentionNoticesForMessage(db, messageId)).toEqual([]);
 	});
 	it('records one mention per message even if repeated', () => {
-		const { db, alice, bob, group, ch } = setup();
-		postMessage(db, alice.id, group.id, ch.id, '@mn_bob @mn_bob @MN_BOB');
-		expect(listMentionsSince(db, bob.id, 0)).toHaveLength(1);
+		const { db, alice, group, ch } = setup();
+		const messageId = postMessage(db, alice.id, group.id, ch.id, '@mn_bob @mn_bob @MN_BOB');
+		expect(mentionNoticesForMessage(db, messageId)).toHaveLength(1);
 	});
-	it('pages forward from a cursor, oldest first', () => {
+	it('notifies everyone mentioned, each with their own notice id', () => {
 		const { db, alice, bob, group, ch } = setup();
-		for (const n of [1, 2, 3]) postMessage(db, alice.id, group.id, ch.id, `@mn_bob ${n}`);
-		const all = listMentionsSince(db, bob.id, 0);
-		expect(all.map((m) => m.preview)).toEqual(['@mn_bob 1', '@mn_bob 2', '@mn_bob 3']);
-		expect(listMentionsSince(db, bob.id, all[0].id).map((m) => m.preview)).toEqual(['@mn_bob 2', '@mn_bob 3']);
-		expect(listMentionsSince(db, bob.id, 0, 2)).toHaveLength(2);
-		expect(latestMentionId(db, bob.id)).toBe(all[2].id);
-		expect(listMentionsSince(db, bob.id, latestMentionId(db, bob.id))).toEqual([]);
+		const dave = makeUser(db, 'mn_dave');
+		respondToInvite(db, dave.id, inviteToGroup(db, alice.id, group.id, 'mn_dave').inviteId, true);
+		const messageId = postMessage(db, alice.id, group.id, ch.id, '@mn_bob and @mn_dave');
+		const notices = mentionNoticesForMessage(db, messageId);
+		expect(notices.map((n) => n.userId).sort()).toEqual([bob.id, dave.id].sort());
+		expect(new Set(notices.map((n) => n.notice.id)).size).toBe(2);
 	});
-	it('starts at cursor 0 for someone never mentioned', () => {
-		const { db, carol } = setup();
-		expect(latestMentionId(db, carol.id)).toBe(0);
+	it('only returns the given message’s mentions', () => {
+		const { db, alice, group, ch } = setup();
+		const first = postMessage(db, alice.id, group.id, ch.id, '@mn_bob 1');
+		const second = postMessage(db, alice.id, group.id, ch.id, '@mn_bob 2');
+		expect(mentionNoticesForMessage(db, first).map((n) => n.notice.preview)).toEqual(['@mn_bob 1']);
+		expect(mentionNoticesForMessage(db, second).map((n) => n.notice.preview)).toEqual(['@mn_bob 2']);
 	});
 	it('truncates long messages in the preview', () => {
-		const { db, alice, bob, group, ch } = setup();
-		postMessage(db, alice.id, group.id, ch.id, `@mn_bob ${'x'.repeat(500)}`);
-		const [m] = listMentionsSince(db, bob.id, 0);
-		expect(m.preview).toHaveLength(MENTION_PREVIEW_LENGTH);
-		expect(m.preview.endsWith('…')).toBe(true);
+		const { db, alice, group, ch } = setup();
+		const messageId = postMessage(db, alice.id, group.id, ch.id, `@mn_bob ${'x'.repeat(500)}`);
+		const [{ notice }] = mentionNoticesForMessage(db, messageId);
+		expect(notice.preview).toHaveLength(MENTION_PREVIEW_LENGTH);
+		expect(notice.preview.endsWith('…')).toBe(true);
 	});
-	it('stops surfacing mentions after the user is removed from the group', () => {
+	it('leaves out people no longer in the group', () => {
 		const { db, alice, bob, group, ch } = setup();
-		postMessage(db, alice.id, group.id, ch.id, '@mn_bob before');
+		const messageId = postMessage(db, alice.id, group.id, ch.id, '@mn_bob before');
 		removeMember(db, alice.id, group.id, bob.id);
-		expect(listMentionsSince(db, bob.id, 0)).toEqual([]);
+		expect(mentionNoticesForMessage(db, messageId)).toEqual([]);
 	});
 	it('disappear with their channel', () => {
-		const { db, alice, bob, group, ch } = setup();
-		postMessage(db, alice.id, group.id, ch.id, '@mn_bob');
+		const { db, alice, group, ch } = setup();
+		const messageId = postMessage(db, alice.id, group.id, ch.id, '@mn_bob');
 		deleteChannel(db, alice.id, group.id, ch.id);
-		expect(listMentionsSince(db, bob.id, 0)).toEqual([]);
+		expect(mentionNoticesForMessage(db, messageId)).toEqual([]);
 		expect(db.prepare('SELECT COUNT(*) AS n FROM mentions').get()).toEqual({ n: 0 });
 	});
 });

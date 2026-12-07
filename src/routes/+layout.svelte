@@ -16,54 +16,30 @@
 		requestNotificationPermission,
 		syncNotificationPermission
 	} from '#lib/notification-permission.svelte.ts';
-	import {
-		cursorKey,
-		mentionNotification,
-		nextCursor,
-		parseCursor,
-		shouldNotify,
-		type MentionNotice
-	} from '#lib/notifications.ts';
+	import { mentionNotification, shouldNotify, type MentionNotice } from '#lib/notifications.ts';
+	import { connectRealtime, onRealtime } from '#lib/realtime-client.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
-	// Not scalable, by design: poll the server for new messages every few seconds.
-	onMount(() => {
-		syncNotificationPermission();
-		const timer = setInterval(() => {
-			if (!data.user) return;
-			if (document.visibilityState === 'visible') refreshAll();
-			// Mentions are checked even in background tabs: that's when a notification matters.
-			// (Browsers throttle background timers, so these may arrive up to a minute late.)
-			checkMentions();
-		}, 3000);
-		checkMentions();
-		return () => clearInterval(timer);
-	});
+	onMount(syncNotificationPermission);
 
-	let checking = false;
-	async function checkMentions() {
-		if (!data.user || checking) return;
-		checking = true;
-		const key = cursorKey(data.user.id);
-		try {
-			const cursor = parseCursor(localStorage.getItem(key));
-			const res = await fetch(cursor === null ? '/api/mentions' : `/api/mentions?after=${cursor}`);
-			if (!res.ok) return;
-			const result: { latest: number; mentions: MentionNotice[] } = await res.json();
-			// Another tab may have handled some of these while we waited.
-			const handled = parseCursor(localStorage.getItem(key)) ?? -1;
-			if (cursor !== null) {
-				for (const mention of result.mentions) if (mention.id > handled) notify(mention);
-			}
-			localStorage.setItem(key, String(Math.max(handled, nextCursor(cursor, result))));
-		} catch {
-			// Offline or server restarting: try again on the next tick.
-		} finally {
-			checking = false;
-		}
-	}
+	// Live updates: one socket per tab while logged in (keyed on the id, so it isn't reopened
+	// every time the layout's data reloads). Pages listen for their own messages; mentions are
+	// handled here, in every tab, since that's when a notification matters.
+	const userId = $derived(data.user?.id);
+	$effect(() => {
+		if (userId === undefined) return;
+		const stopListening = onRealtime((event) => {
+			if (event.type === 'mention') notify(event.notice);
+		});
+		// After a drop, reload the page's data to pick up anything sent while disconnected.
+		const disconnect = connectRealtime({ onReconnect: () => refreshAll() });
+		return () => {
+			stopListening();
+			disconnect();
+		};
+	});
 
 	function notify(mention: MentionNotice) {
 		if (notificationPermission.value !== 'granted') return;

@@ -30,7 +30,7 @@ COPY --from=build /app/build ./build
 COPY --from=build /app/server.ts ./
 # `npm run backup` (or `node scripts/backup.ts`) for on-demand backups inside the container.
 COPY --from=build /app/scripts/backup.ts ./scripts/
-COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts ./src/lib/server/
+COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts /app/src/lib/server/realtime-bridge.ts ./src/lib/server/
 COPY --from=build --chown=node:node /volumes/data /data
 COPY --from=build --chown=node:node /volumes/backups /backups
 
