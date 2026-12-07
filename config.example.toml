@@ -23,3 +23,14 @@ interval_hours = 24
 
 # How many of the most recent backups to keep. Older ones are deleted. 0 keeps all.
 keep = 14
+
+[login]
+# Failed logins allowed before an email address is locked out. The first lockout lasts
+# 1 minute and doubles with each further failure (up to 15 minutes). A successful login,
+# or an hour without failures, resets the count. 0 turns this limit off.
+max_failures_per_account = 5
+
+# Failed logins allowed from one client IP (across all accounts) before it is locked out
+# the same way. Behind a reverse proxy, every request comes from the proxy's IP unless
+# you set ADDRESS_HEADER (and XFF_DEPTH); see the README. 0 turns this limit off.
+max_failures_per_address = 30

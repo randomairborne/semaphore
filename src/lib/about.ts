@@ -29,7 +29,7 @@ export const PRIVACY: Point[] = [
 	},
 	{
 		title: 'Careful with credentials',
-		body: 'Passwords are hashed with Argon2id, and session tokens are stored only as hashes, so a copied database can’t be used to log in as anyone.'
+		body: 'Passwords are hashed with Argon2id, and session tokens are stored only as hashes, so a copied database can’t be used to log in as anyone. Repeated failed logins are locked out.'
 	},
 	{
 		title: 'No push service in the middle',

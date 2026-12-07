@@ -22,12 +22,14 @@ export const actions: Actions = {
 		const displayName = formString(data, 'displayName');
 		let userId: number;
 		try {
-			userId = registerUser(getDb(), {
-				email,
-				handle,
-				displayName,
-				password: formString(data, 'password')
-			}).id;
+			userId = (
+				await registerUser(getDb(), {
+					email,
+					handle,
+					displayName,
+					password: formString(data, 'password')
+				})
+			).id;
 		} catch (err) {
 			return failFrom(err, { email, handle, displayName });
 		}

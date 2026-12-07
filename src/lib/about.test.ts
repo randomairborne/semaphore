@@ -19,7 +19,7 @@ describe('landing page copy', () => {
 	it('names the password hash the code actually uses', () => {
 		const credentials = PRIVACY.find((p) => p.title === 'Careful with credentials')!;
 		expect(credentials.body).toMatch(/Argon2id/);
-		expect(readFileSync('src/lib/server/auth.ts', 'utf8')).toMatch(/argon2Sync\('argon2id'/);
+		expect(readFileSync('src/lib/server/auth.ts', 'utf8')).toMatch(/argon2\('argon2id'/);
 	});
 	it('run recipes match the Dockerfile and config the app actually uses', () => {
 		const [docker, source] = RUN_RECIPES;

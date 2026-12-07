@@ -1,7 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { authenticate, createSession } from '#lib/server/auth.ts';
+import { createSession } from '#lib/server/auth.ts';
 import { formString } from '#lib/server/http.ts';
-import { getDb } from '#lib/server/instance.ts';
+import { getDb, getLoginLimiters } from '#lib/server/instance.ts';
+import { attemptLogin } from '#lib/server/login.ts';
 import { setSessionCookie } from '#lib/server/session-cookie.ts';
 import { isInviteToken, previewInviteLink } from '#lib/server/invite-links.ts';
 import { afterAuthPath } from '#lib/server/routing.ts';
@@ -15,12 +16,19 @@ export const load: PageServerLoad = ({ url }) => {
 
 
 export const actions: Actions = {
-	default: async ({ request, cookies }) => {
+	default: async ({ request, cookies, getClientAddress, setHeaders }) => {
 		const data = await request.formData();
 		const email = formString(data, 'email');
-		const user = authenticate(getDb(), email, formString(data, 'password'));
-		if (!user) return fail(400, { error: 'Incorrect email or password.', email });
-		setSessionCookie(cookies, createSession(getDb(), user.id));
+		const result = await attemptLogin(getDb(), getLoginLimiters(), {
+			email,
+			password: formString(data, 'password'),
+			address: getClientAddress()
+		});
+		if (!result.ok) {
+			if (result.status === 429) setHeaders({ 'retry-after': String(result.retryAfterSeconds) });
+			return fail(result.status, { error: result.error, email });
+		}
+		setSessionCookie(cookies, createSession(getDb(), result.account.id));
 		redirect(303, afterAuthPath(formString(data, 'invite')));
 	}
 };

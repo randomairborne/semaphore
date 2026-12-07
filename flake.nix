@@ -28,6 +28,7 @@
             with pkgs;
             [
               claude-code
+              gh
               nodejs_26
             ]
           );

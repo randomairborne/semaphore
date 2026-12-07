@@ -11,8 +11,14 @@ describe('parseConfig', () => {
 		expect(parseConfig('', BASE)).toEqual({
 			source: 'config.toml',
 			database: { path: '/srv/semaphore/data/chat.db' },
-			backup: { enabled: true, directory: '/srv/semaphore/backups', intervalHours: 24, keep: 14 }
+			backup: { enabled: true, directory: '/srv/semaphore/backups', intervalHours: 24, keep: 14 },
+			login: { maxFailuresPerAccount: 5, maxFailuresPerAddress: 30 }
 		});
+	});
+
+	it('reads login limits, where 0 turns a limit off', () => {
+		const config = parseConfig('[login]\nmax_failures_per_account = 10\nmax_failures_per_address = 0', BASE);
+		expect(config.login).toEqual({ maxFailuresPerAccount: 10, maxFailuresPerAddress: 0 });
 	});
 
 	it('reads every setting', () => {
@@ -48,7 +54,10 @@ describe('parseConfig', () => {
 		['database = "x"', /\[database\] must be a table/],
 		['[backup]\nintervall_hours = 6', /unknown key in \[backup\]: intervall_hours/],
 		['[databse]\npath = "x"', /unknown section: databse/],
-		['[backup\nkeep = 1', /not valid TOML/]
+		['[backup\nkeep = 1', /not valid TOML/],
+		['[login]\nmax_failures_per_account = -1', /login\.max_failures_per_account/],
+		['[login]\nmax_failures_per_address = "lots"', /login\.max_failures_per_address/],
+		['[login]\nmax_failures = 5', /unknown key in \[login\]: max_failures/]
 	])('rejects %j', (text, message) => {
 		expect(() => parseConfig(text, BASE)).toThrow(ConfigError);
 		expect(() => parseConfig(text, BASE)).toThrow(message);

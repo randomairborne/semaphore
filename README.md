@@ -2,7 +2,8 @@
 
 Semaphore is self-hosted team chat, meant to run on your own servers. There is no cloud version. It's a small SvelteKit 3 app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
-- Users register and log in with **email + password**. Passwords are hashed with **Argon2id** (Node's built-in `crypto.argon2Sync`, OWASP parameters, random per-password salt). Older scrypt hashes still work and are upgraded on the user's next login. Sessions use httpOnly cookies, and only a hash of each session token is stored.
+- Users register and log in with **email + password**. Passwords are hashed with **Argon2id** (Node's built-in async `crypto.argon2`, OWASP parameters, random per-password salt). Hashing runs on libuv's thread pool, so it never blocks other requests. Older scrypt hashes still work and are upgraded on the user's next login. Sessions use httpOnly cookies, and only a hash of each session token is stored.
+- **Login rate limiting.** After repeated failures, an email address is locked out (5 failures by default), and so is a client IP (30 by default). The first lockout lasts 1 minute and doubles with each further failure, up to 15 minutes. While locked out, even the correct password is refused. Unknown emails are counted and answered exactly like wrong passwords, so the limiter doesn't reveal which accounts exist. Limits are set under `[login]` in `config.toml`.
 - Everyone picks a unique **@handle**, which they can change under Settings. Handles are how people find each other: invites and new DMs work by handle only.
 - **Emails are private.** Only the account owner ever sees their own email. Functions that describe other users return `PublicUser` (`id`, `handle`, `displayName`), which has no email field. `src/lib/server/privacy.test.ts` checks this.
 - Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
@@ -41,6 +42,14 @@ keep = 14               # newest backups to keep; 0 keeps all
 
 `ORIGIN` (the public URL, e.g. `https://chat.example.internal`) must also be set in production. SvelteKit uses it to reject cross-site form posts.
 
+**Behind a reverse proxy**, Semaphore sees every request as coming from the proxy, so the per-IP login limit would count the whole company as one client. Have the proxy send the real address and tell Semaphore which header to trust:
+
+```sh
+ADDRESS_HEADER=X-Forwarded-For XFF_DEPTH=1   # one proxy in front of Semaphore
+```
+
+If you can't, set `max_failures_per_address = 0` under `[login]`. The per-email limit still protects every account.
+
 ## Backups
 
 Backups use SQLite's own Online Backup API (through `node:sqlite`'s `backup()`). Each one is a consistent snapshot taken while the app keeps running, including writes still in the WAL. A test in `src/lib/server/backup.test.ts` proves this against a plain file copy.
@@ -66,7 +75,7 @@ docker run -d --name semaphore -p 3000:3000 \
 - The database is in the `/data` volume and backups go to `/backups`. The image's settings are in `docker/config.toml`. Mount your own file at `/etc/semaphore/config.toml` to change them.
 - The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
 - Take a backup on demand with `docker exec semaphore npm run backup`.
-- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000.
+- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Pass `-e ADDRESS_HEADER=X-Forwarded-For -e XFF_DEPTH=1` so per-IP login limits see real client addresses (see above).
 
 ## Layout
 
@@ -82,6 +91,7 @@ docker run -d --name semaphore -p 3000:3000 \
 | `src/routes/api/mentions/+server.ts` | JSON endpoint the page polls for new mentions |
 | `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
 | `src/lib/server/config.ts` | Loads and validates `config.toml` |
+| `src/lib/server/login.ts`, `src/lib/server/rate-limit.ts` | Login attempts and their per-email / per-IP rate limits |
 | `src/lib/server/backup.ts`, `scripts/backup.ts` | Scheduled and on-demand SQLite backups |
 | `src/hooks.server.ts` | Startup (`init`: open DB, start backups), then session lookup and `routing.ts` on each request |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |

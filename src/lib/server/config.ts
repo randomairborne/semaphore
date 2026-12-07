@@ -20,6 +20,12 @@ export interface Config {
 		/** How many of the newest backups to keep; 0 keeps all of them. */
 		keep: number;
 	};
+	login: {
+		/** Failed logins allowed per email address before lockouts begin; 0 disables. */
+		maxFailuresPerAccount: number;
+		/** Failed logins allowed per client IP before lockouts begin; 0 disables. */
+		maxFailuresPerAddress: number;
+	};
 }
 
 export const DEFAULT_CONFIG_PATH = 'config.toml';
@@ -27,7 +33,8 @@ export const DEFAULT_CONFIG_PATH = 'config.toml';
 /** Defaults, with paths relative to the config file's folder. */
 export const DEFAULTS = {
 	database: { path: 'data/chat.db' },
-	backup: { enabled: true, directory: 'backups', interval_hours: 24, keep: 14 }
+	backup: { enabled: true, directory: 'backups', interval_hours: 24, keep: 14 },
+	login: { max_failures_per_account: 5, max_failures_per_address: 30 }
 } as const;
 
 export class ConfigError extends Error {
@@ -87,6 +94,15 @@ export function parseConfig(text: string, baseDir: string, source = DEFAULT_CONF
 		fail('backup.keep must be a whole number (0 keeps every backup)');
 	}
 
+	const login = section('login', ['max_failures_per_account', 'max_failures_per_address']);
+	const count = (key: keyof typeof DEFAULTS.login): number => {
+		const v = login[key] ?? DEFAULTS.login[key];
+		if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+			fail(`login.${key} must be a whole number (0 turns this limit off)`);
+		}
+		return v as number;
+	};
+
 	return {
 		source,
 		database: { path: path(str(db, 'path', DEFAULTS.database.path, 'database')) },
@@ -95,6 +111,10 @@ export function parseConfig(text: string, baseDir: string, source = DEFAULT_CONF
 			directory: path(str(bk, 'directory', DEFAULTS.backup.directory, 'backup')),
 			intervalHours: intervalHours as number,
 			keep: keep as number
+		},
+		login: {
+			maxFailuresPerAccount: count('max_failures_per_account'),
+			maxFailuresPerAddress: count('max_failures_per_address')
 		}
 	};
 }
