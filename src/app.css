@@ -223,6 +223,12 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .dialog label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
 .dialog .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+/* shown while files are dragged over a page with a message box */
+.drop-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: rgb(79 107 237 / 0.18); border: 3px dashed var(--accent); }
+.drop-overlay p { margin: 0; padding: 0.8rem 1.4rem; border-radius: 999px; background: var(--accent); color: white; font-weight: 650; box-shadow: 0 10px 30px rgb(15 18 28 / 0.25); }
+.drop-overlay.refused { background: rgb(192 57 43 / 0.12); border-color: var(--error); }
+.drop-overlay.refused p { background: var(--error); }
+
 /* image viewer: an uploaded picture shown large over a dark backdrop */
 .image-viewer { padding: 0; border: 0; background: transparent; max-width: 96vw; max-height: 96dvh; overflow: visible; }
 .image-viewer::backdrop { background: rgb(10 12 18 / 0.85); }

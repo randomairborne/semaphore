@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { checkSelectedFiles, formatBytes } from '#lib/files.ts';
+	import { dragHasFiles, filesToAttachFromPaste, pastedFileName } from '#lib/file-drop.ts';
 	import { describeSendFailure } from '#lib/forms.ts';
 	import { showError } from '#lib/toasts.svelte.ts';
 
@@ -20,7 +21,10 @@
 	} = $props();
 
 	let formEl: HTMLFormElement;
+	let textarea: HTMLTextAreaElement;
 	let fileInput = $state<HTMLInputElement>();
+	/** Files attached so far (picked, pasted or dropped). The file input mirrors this, since it's what the form submits. */
+	let attached: File[] = [];
 	let chosen = $state<{ name: string; size: number }[]>([]);
 	let sending = $state(false);
 
@@ -31,21 +35,88 @@
 		}
 	}
 
-	/** Check chosen files right away, so nobody waits for an upload that will be refused. */
-	function onFilesChosen() {
-		const list = [...(fileInput?.files ?? [])].map((f) => ({ name: f.name, size: f.size }));
-		const problem = files ? checkSelectedFiles(list, files.maxBytes) : null;
-		if (problem) {
-			showError(problem);
-			clearFiles();
+	/**
+	 * Attach more files. Checked right away (count and size, together with those already attached),
+	 * so nobody waits for an upload that will be refused; if they don't fit, what was attached stays.
+	 */
+	function addFiles(added: File[]) {
+		if (added.length === 0) return;
+		if (!files || !fileInput) {
+			showError(filesOffReason ? `${filesOffReason}.` : "Files can't be attached here.");
 			return;
 		}
-		chosen = list;
+		const next = [...attached, ...added];
+		const problem = checkSelectedFiles(next, files.maxBytes);
+		if (problem) {
+			showError(problem);
+			syncInput(); // undo whatever the file picker put in the input
+			return;
+		}
+		attached = next;
+		syncInput();
+	}
+
+	/** Put `attached` into the file input (the form sends the input's files). */
+	function syncInput() {
+		if (!fileInput) return;
+		const transfer = new DataTransfer();
+		for (const file of attached) transfer.items.add(file);
+		fileInput.files = transfer.files;
+		chosen = attached.map((f) => ({ name: f.name, size: f.size }));
+	}
+
+	/** Picking with the paperclip adds to what's attached (the input itself would replace it). */
+	function onFilesChosen() {
+		addFiles([...(fileInput?.files ?? [])].filter((f) => !attached.includes(f)));
 	}
 
 	function clearFiles() {
+		attached = [];
 		if (fileInput) fileInput.value = '';
 		chosen = [];
+	}
+
+	/** Pasting an image (e.g. a screenshot) attaches it; pasting text is left alone. */
+	function onpaste(e: ClipboardEvent) {
+		const data = e.clipboardData;
+		if (!data) return;
+		const pasted = filesToAttachFromPaste([...data.files], data.getData('text/plain'));
+		if (pasted.length === 0) return;
+		e.preventDefault();
+		const now = new Date();
+		addFiles(pasted.map((f) => new File([f], pastedFileName(f.name, now), { type: f.type, lastModified: f.lastModified })));
+	}
+
+	// Dropping files anywhere on the page attaches them here. Only drags that carry files count,
+	// so dragging text, links or group tabs is unaffected. The counter copes with dragenter/leave
+	// firing for every element crossed.
+	let dragDepth = 0;
+	let dragging = $state(false);
+	const carriesFiles = (e: DragEvent) => dragHasFiles(e.dataTransfer ? [...e.dataTransfer.types] : null);
+
+	function ondragenter(e: DragEvent) {
+		if (!carriesFiles(e)) return;
+		e.preventDefault();
+		dragDepth++;
+		dragging = true;
+	}
+	function ondragover(e: DragEvent) {
+		if (!carriesFiles(e)) return;
+		e.preventDefault(); // allow the drop, instead of the browser opening the file
+		if (e.dataTransfer) e.dataTransfer.dropEffect = files ? 'copy' : 'none';
+	}
+	function ondragleave(e: DragEvent) {
+		if (!carriesFiles(e)) return;
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0) dragging = false;
+	}
+	function ondrop(e: DragEvent) {
+		if (!carriesFiles(e)) return;
+		e.preventDefault();
+		dragDepth = 0;
+		dragging = false;
+		addFiles([...(e.dataTransfer?.files ?? [])]);
+		textarea.focus();
 	}
 </script>
 
@@ -66,7 +137,7 @@
 				return;
 			}
 			await update(); // resets the form (including the file input) and refreshes messages
-			chosen = [];
+			clearFiles();
 		};
 	}}
 >
@@ -109,8 +180,16 @@
 				<button type="button" class="link" onclick={() => clearFiles()}>Remove</button>
 			</div>
 		{/if}
-		<textarea name="body" rows="2" {placeholder} required={chosen.length === 0} maxlength="4000" {onkeydown}></textarea>
+		<textarea name="body" rows="2" {placeholder} required={chosen.length === 0} maxlength="4000" bind:this={textarea} {onkeydown} {onpaste}></textarea>
 	</div>
 	<button disabled={sending}>{sending ? 'Sending…' : 'Send'}</button>
 </form>
 {#if error}<p class="error composer-error" role="alert">{error}</p>{/if}
+
+<svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
+{#if dragging}
+	<!-- Shown while files are dragged over the page; the drop itself is handled on the window. -->
+	<div class="drop-overlay" class:refused={!files} aria-hidden="true">
+		<p>{files ? 'Drop to attach' : (filesOffReason ?? "Files can't be attached here")}</p>
+	</div>
+{/if}

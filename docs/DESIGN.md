@@ -243,6 +243,14 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - Any failure deletes every file written for that request.
   - Files keep their attachment order.
 - **Limits:** up to 10 files per message (`MAX_FILES_PER_MESSAGE` in `files.ts`, shared with the browser, which checks size, count and emptiness before uploading). Text is optional when files are attached.
+- **Attaching** (`MessageComposer.svelte`, helpers in `file-drop.ts`): with the paperclip, by pasting, or by dropping files anywhere on a page with a message box.
+  - All three *add* to what's attached; Remove clears it all.
+  - The composer keeps the list and mirrors it into the file input, which is what the form submits.
+  - Additions are checked together with what's already attached. If they don't fit, a popup explains and the earlier attachments stay.
+  - **Paste:** only a paste of files alone attaches (a copied image or screenshot). A paste carrying text pastes the text as usual. The browser's generic `image.png` is renamed `pasted-image-<time>.png`.
+  - **Drop:** only drags carrying files are handled, so group-tab reordering and text drags are untouched.
+    - A "Drop to attach" overlay shows while dragging, or the reason uploads are off.
+    - The drop is caught on the window, so a dropped file is never opened in place of the app.
 - **Serving (`/files/[id]`):**
   - Access is checked on every request.
   - Images (PNG, JPEG, GIF, WebP, AVIF) are recognised **from their bytes** and served inline.
