@@ -239,7 +239,20 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 
 	// 7: deleted accounts. The row stays (so their messages remain, as "Deleted user") but is
 	//    scrubbed; deleted_at marks it so it can't be messaged, invited or found.
-	(db) => db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER;')
+	(db) => db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER;'),
+
+	// 8: one pinned message per channel, shown to everyone in the channel with a yellow
+	// highlight. The group creator sets or clears it; deleting the channel (or its group), or
+	// deleting the pinned message, removes the pin by cascade.
+	(db) =>
+		db.exec(`
+			CREATE TABLE channel_pins (
+				channel_id INTEGER PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+				message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+				pinned_by INTEGER NOT NULL REFERENCES users(id),
+				pinned_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+			);
+		`)
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

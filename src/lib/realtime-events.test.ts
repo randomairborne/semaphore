@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	RECONNECT_MAX_MS,
 	isChannelMessageFor,
+	isChannelPinFor,
 	isDirectMessageWith,
 	mergeById,
 	parseEvent,
@@ -65,6 +66,13 @@ describe('event matching', () => {
 		expect(isChannelMessageFor(channelEvent, 1, 3)).toBe(false);
 		expect(isChannelMessageFor(channelEvent, 9, 2)).toBe(false);
 		expect(isChannelMessageFor(dmEvent, 1, 2)).toBe(false);
+	});
+	it('matches a pin change only to its own channel', () => {
+		const pinEvent: RealtimeEvent = { type: 'channel-pin', groupId: 1, channelId: 2, pin: null };
+		expect(parseEvent(JSON.stringify(pinEvent))).toEqual(pinEvent);
+		expect(isChannelPinFor(pinEvent, 1, 2)).toBe(true);
+		expect(isChannelPinFor(pinEvent, 1, 3)).toBe(false);
+		expect(isChannelPinFor(channelEvent, 1, 2)).toBe(false);
 	});
 	it('matches a DM to the conversation with either participant', () => {
 		expect(isDirectMessageWith(dmEvent, 7)).toBe(true); // viewed by 8

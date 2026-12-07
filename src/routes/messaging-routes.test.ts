@@ -11,6 +11,7 @@ import {
 	inviteToGroup,
 	listChannels,
 	listMembers,
+	postMessage,
 	respondToInvite,
 	sendDirectMessage
 } from '#lib/server/chat.ts';
@@ -135,6 +136,38 @@ describe('channel page', () => {
 		);
 		expect(result).toMatchObject({ kind: 'fail', status: 400, data: { action: 'send' } });
 		expect(toBob).toEqual([]);
+	});
+
+	it('pin / unpin: the creator pins a message, pushed live to the group; the page loads it', async () => {
+		const { alice, bob, carol, params, general, group } = setup();
+		const id = postMessage(getDb(), bob.id, group.id, general.id, 'pin me');
+		const [toBob, toCarol] = [listenAs(bob.id), listenAs(carol.id)];
+		await okValue(() =>
+			channelPage.actions.pin(event({ user: alice, params, request: formRequest('/x?/pin', { messageId: String(id) }) }))
+		);
+		expect(toBob).toMatchObject([
+			{ type: 'channel-pin', groupId: group.id, channelId: general.id, pin: { messageId: id, message: { body: 'pin me' } } }
+		]);
+		expect(toCarol).toEqual([]); // not in the group
+		const data = await okValue<{ pin: { messageId: number } | null }>(() => channelPage.load(event({ user: bob, params })));
+		expect(data.pin?.messageId).toBe(id);
+
+		await okValue(() => channelPage.actions.unpin(event({ user: alice, params, request: formRequest('/x?/unpin') })));
+		expect(toBob.at(-1)).toEqual({ type: 'channel-pin', groupId: group.id, channelId: general.id, pin: null });
+		expect((await okValue<{ pin: unknown }>(() => channelPage.load(event({ user: bob, params })))).pin).toBeNull();
+	});
+
+	it('pin / unpin: members are refused, and nothing is pushed', async () => {
+		const { alice, bob, params, group, general } = setup();
+		const id = postMessage(getDb(), alice.id, group.id, general.id, 'mine');
+		const toAlice = listenAs(alice.id);
+		const pin = await outcome(() =>
+			channelPage.actions.pin(event({ user: bob, params, request: formRequest('/x?/pin', { messageId: String(id) }) }))
+		);
+		expect(pin).toMatchObject({ kind: 'fail', status: 403, data: { action: 'pin' } });
+		const unpin = await outcome(() => channelPage.actions.unpin(event({ user: bob, params, request: formRequest('/x?/unpin') })));
+		expect(unpin).toMatchObject({ kind: 'fail', status: 403, data: { action: 'unpin' } });
+		expect(toAlice).toEqual([]);
 	});
 
 	it('setUploads: only the group creator may change it', async () => {

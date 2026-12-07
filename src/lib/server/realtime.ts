@@ -16,6 +16,7 @@ import { SESSION_COOKIE, findPublicUserById, validateSession } from './auth';
 import { getChannelMessage, getDirectMessage, memberIds } from './chat';
 import type { DB } from './db';
 import { mentionNoticesForMessage } from './mentions';
+import { getChannelPin } from './pins';
 import { rejectUpgrade, setUpgradeHandler, type UpgradeHandler } from './realtime-bridge';
 import type { Account } from './types';
 import { CLOSE_SESSION_ENDED_CODE, type RealtimeEvent } from '../realtime-events';
@@ -108,6 +109,19 @@ export function publishDirectMessage(db: DB, hub: Hub, directMessageId: number):
 		hub.send([senderId, recipientId], { type: 'direct-message', senderId, recipientId, sender, message });
 	} catch (err) {
 		console.error('[realtime] could not push direct message', directMessageId, err);
+	}
+}
+
+/**
+ * Push a channel's pin after it was set or cleared, so the pinned bar updates live for everyone in
+ * the group. `pin` is null when it was cleared.
+ */
+export function publishChannelPin(db: DB, hub: Hub, groupId: number, channelId: number): void {
+	try {
+		const pin = getChannelPin(db, channelId);
+		hub.send(memberIds(db, groupId), { type: 'channel-pin', groupId, channelId, pin });
+	} catch (err) {
+		console.error('[realtime] could not push channel pin', channelId, err);
 	}
 }
 

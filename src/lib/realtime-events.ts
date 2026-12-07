@@ -4,6 +4,7 @@
  */
 import type { DirectMessage, Message } from './server/chat';
 import type { MentionNotice } from './server/mentions';
+import type { ChannelPin } from './server/pins';
 import type { PublicUser } from './server/types';
 
 /** Where the socket lives. Must match `REALTIME_PATH` in server/realtime-bridge.ts (tested). */
@@ -20,9 +21,11 @@ export type RealtimeEvent =
 	/** The receiving user was @mentioned. */
 	| { type: 'mention'; notice: MentionNotice }
 	/** Someone paged the receiving user: they're needed (shown as a full-screen alert). */
-	| { type: 'page'; from: PublicUser; at: number };
+	| { type: 'page'; from: PublicUser; at: number }
+	/** A channel's pin changed (set or cleared); null means it was cleared. */
+	| { type: 'channel-pin'; groupId: number; channelId: number; pin: ChannelPin | null };
 
-const TYPES = new Set<string>(['channel-message', 'direct-message', 'mention', 'page']);
+const TYPES = new Set<string>(['channel-message', 'direct-message', 'mention', 'page', 'channel-pin']);
 
 /** Decode one socket frame; anything that isn't a known event is ignored (null). */
 export function parseEvent(data: unknown): RealtimeEvent | null {
@@ -70,6 +73,15 @@ export function isDirectMessageWith(
 	otherId: number
 ): event is Extract<RealtimeEvent, { type: 'direct-message' }> {
 	return event.type === 'direct-message' && (event.senderId === otherId || event.recipientId === otherId);
+}
+
+/** True if the event is a pin change for this channel. */
+export function isChannelPinFor(
+	event: RealtimeEvent,
+	groupId: number,
+	channelId: number
+): event is Extract<RealtimeEvent, { type: 'channel-pin' }> {
+	return event.type === 'channel-pin' && event.groupId === groupId && event.channelId === channelId;
 }
 
 /**

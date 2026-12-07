@@ -10,8 +10,10 @@
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
 	import { onRealtime } from '#lib/realtime-client.ts';
-	import { isChannelMessageFor, mergeById } from '#lib/realtime-events.ts';
+	import { isChannelMessageFor, isChannelPinFor, mergeById } from '#lib/realtime-events.ts';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
+	import { pinPreview } from '#lib/pins.ts';
+	import { showInfo } from '#lib/toasts.svelte.ts';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import { NARROW_SCREEN } from '#lib/drawer.ts';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -19,15 +21,23 @@
 
 	let { data, form }: PageProps = $props();
 
+	/** A pushpin, drawn on a 16×16 grid. */
+	const PIN_ICON = 'M6 1.5h4l-.6 4.2 2.6 2.3v1.3H4V8l2.6-2.3zM8 9.3v5.2';
+
 	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
 	let live = $state<PageProps['data']['messages']>([]);
 	const messages = $derived(mergeById(data.messages, live));
+	// The channel's pinned message (shown in a yellow bar above the composer). It follows the loaded
+	// data (so switching channels shows that channel's pin), and a pin change pushed over the socket
+	// overrides it until the next load, so the bar updates for everyone without a reload.
+	let pin = $derived(data.pin);
 	$effect(() => {
 		const groupId = data.group.id;
 		const channelId = data.channel.id;
 		live = [];
 		return onRealtime((event) => {
 			if (isChannelMessageFor(event, groupId, channelId)) live = [...live, event.message];
+			if (isChannelPinFor(event, groupId, channelId)) pin = event.pin;
 		});
 	});
 
@@ -42,6 +52,19 @@
 		if (narrow.current) membersNarrow = !membersNarrow;
 		else membersWide = !membersWide;
 	}
+	/** Scroll the conversation to the pinned message and flash it, if it's among those loaded. */
+	function showPinned(messageId: number) {
+		const el = document.getElementById(`msg-${messageId}`);
+		if (!el) {
+			showInfo('The pinned message is further back than the messages shown here.');
+			return;
+		}
+		el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		el.classList.remove('flash');
+		void el.offsetWidth; // restart the animation if it was already flashing
+		el.classList.add('flash');
+	}
+
 	const myHandle = $derived(data.user?.handle);
 	const uploadsOn = $derived(data.uploads.serverEnabled && data.channel.uploadsEnabled);
 	const sendError = $derived(form?.action === 'send' ? form.error : undefined);
@@ -82,12 +105,35 @@
 		<ol class="messages" {@attach stickToBottom(data.channel.id)}>
 			{#each messages as msg (msg.id)}
 				{@const parts = splitMentions(msg.body)}
-				<li class="msg" class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
+				{@const isPinned = pin?.messageId === msg.id}
+				<li
+					id="msg-{msg.id}"
+					class="msg"
+					class:pinned={isPinned}
+					class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}
+				>
 					<span class="person" {@attach personContextMenu(msg.author, data.user?.id, true)}><Avatar user={msg.author} size={36} /></span>
 					<div class="msg-main">
 						<div class="meta">
 							<strong {@attach personContextMenu(msg.author, data.user?.id, true)}>{msg.author.displayName}</strong>
 							<time>{formatTime(msg.createdAt)}</time>
+							{#if isPinned}<span class="pinned-tag">Pinned</span>{/if}
+							{#if data.isOwner}
+								<!-- The group creator pins a message (replacing the current pin), or unpins it. -->
+								<form method="POST" action={isPinned ? '?/unpin' : '?/pin'} use:enhance class="msg-pin">
+									<input type="hidden" name="messageId" value={msg.id} />
+									<button
+										class="icon"
+										title={isPinned ? 'Unpin this message' : `Pin to the bottom of #${data.channel.name}`}
+										aria-label={isPinned ? 'Unpin this message' : 'Pin this message'}
+										aria-pressed={isPinned}
+									>
+										<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"
+											><path d={PIN_ICON} fill={isPinned ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg
+										>
+									</button>
+								</form>
+							{/if}
 						</div>
 						{#if msg.body}
 							<p class="body">
@@ -102,6 +148,27 @@
 			{/each}
 		</ol>
 
+		{#if pin}
+			{@const pinned = pin}
+			<!-- The pinned message, in a yellow bar that stays at the bottom of the chat above the composer. -->
+			<section class="pinned-bar" aria-label="Pinned message">
+				<button type="button" class="pinned-show" onclick={() => showPinned(pinned.messageId)} title="Show it in the conversation">
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+						><path d={PIN_ICON} fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg
+					>
+					<span class="pinned-text">
+						<span class="pinned-label">Pinned · <strong>{pinned.message.author.displayName}</strong> · {formatTime(pinned.message.createdAt)}</span>
+						<span class="pinned-body">{pinPreview(pinned.message)}</span>
+					</span>
+				</button>
+				{#if data.isOwner}
+					<form method="POST" action="?/unpin" use:enhance>
+						<button class="icon pinned-unpin" title="Unpin" aria-label="Unpin this message">×</button>
+					</form>
+				{/if}
+			</section>
+		{/if}
+
 		<MessageComposer
 			placeholder="Message #{data.channel.name}"
 			error={sendError}
@@ -110,7 +177,7 @@
 				? `File uploads are turned off in #${data.channel.name}`
 				: null}
 		/>
-		{#if form?.action === 'setUploads' && form.error}<p class="error composer-error">{form.error}</p>{/if}
+		{#if (form?.action === 'setUploads' || form?.action === 'pin' || form?.action === 'unpin') && form.error}<p class="error composer-error">{form.error}</p>{/if}
 	</div>
 
 	<aside

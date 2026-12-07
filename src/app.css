@@ -229,6 +229,30 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .account-deleted { max-width: 68rem; margin: 1rem auto 0; padding: 0.7rem 1rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .conversation-closed { margin: 0; padding: 0.9rem var(--chat-pad); border-top: 1px solid var(--border); background: var(--panel); }
 
+/* pinned message: a yellow bar at the bottom of the chat, above the composer */
+.pinned-bar { display: flex; align-items: center; gap: 0.25rem; padding: 0.35rem 0.5rem 0.35rem var(--chat-pad); border-top: 1px solid #f0d58a; background: #fff6d6; color: #5c4400; }
+.pinned-show { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0; background: none; color: inherit; text-align: left; border-radius: 6px; }
+.pinned-show > svg { flex-shrink: 0; color: #b07400; }
+.pinned-show:hover .pinned-body { text-decoration: underline; }
+.pinned-text { display: grid; min-width: 0; }
+.pinned-label { font-size: 0.75rem; color: #8a6400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-body { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-unpin { color: #8a6400; font-size: 1.2rem; }
+.pinned-unpin:hover { color: var(--error); }
+/* the pinned message itself, in the list */
+.messages li.pinned { box-shadow: inset 3px 0 0 #e9b949; }
+.pinned-tag { font-size: 0.7rem; font-weight: 650; color: #8a6400; background: #fff1c2; border-radius: 4px; padding: 0 0.35rem; }
+/* the group creator's pin button: faint until the message is hovered or focused */
+.msg-pin { margin-left: auto; }
+.msg-pin button { opacity: 0; color: var(--muted); padding: 0 0.25rem; }
+.messages li:hover .msg-pin button, .msg-pin button:focus-visible, .msg-pin button[aria-pressed='true'] { opacity: 1; }
+.msg-pin button:hover { color: #b07400; }
+@media (hover: none) { .msg-pin button { opacity: 0.6; } }
+/* flashes the message the pinned bar jumped to */
+.messages li.flash { animation: pinned-flash 1.6s ease-out; }
+@keyframes pinned-flash { from { background: #ffe9a3; } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .messages li.flash { animation: none; outline: 2px solid #e9b949; } }
+
 /* right-click menu (ContextMenu.svelte), placed at the pointer */
 .context-menu { position: fixed; z-index: 70; min-width: 12rem; max-width: min(20rem, calc(100vw - 16px)); display: grid; padding: 0.3rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 12px 32px rgb(15 18 28 / 0.2); }
 .context-menu a, .context-menu button, .context-menu-note { display: block; width: 100%; text-align: left; padding: 0.45rem 0.65rem; border-radius: 6px; background: none; color: inherit; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

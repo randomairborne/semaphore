@@ -1,8 +1,9 @@
 import { getChannelForMember, listMessages, postMessage, setChannelUploads } from '#lib/server/chat.ts';
 import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
+import { getChannelPin, pinMessage, unpinMessage } from '#lib/server/pins.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
-import { getHub, publishChannelMessage } from '#lib/server/realtime.ts';
+import { getHub, publishChannelMessage, publishChannelPin } from '#lib/server/realtime.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -14,6 +15,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	return orError(() => ({
 		channel: getChannelForMember(getDb(), groupId, channelId, userId),
 		messages: listMessages(getDb(), groupId, channelId, userId),
+		pin: getChannelPin(getDb(), channelId),
 		uploads: { serverEnabled: uploads.enabled, maxFileBytes: uploads.maxFileBytes }
 	}));
 };
@@ -55,5 +57,28 @@ export const actions: Actions = {
 			return failFrom(err, { action: 'setUploads' });
 		}
 		return { action: 'setUploads' as const };
+	},
+	/** The group creator pins a message to the channel (replacing any current one). */
+	pin: async ({ request, params, locals }) => {
+		const groupId = parseId(params.groupId);
+		const channelId = parseId(params.channelId);
+		const messageId = Number(formString(await request.formData(), 'messageId'));
+		try {
+			pinMessage(getDb(), locals.user!.id, groupId, channelId, messageId);
+		} catch (err) {
+			return failFrom(err, { action: 'pin' });
+		}
+		publishChannelPin(getDb(), getHub(), groupId, channelId);
+	},
+	/** The group creator clears the channel's pin. */
+	unpin: async ({ request, params, locals }) => {
+		const groupId = parseId(params.groupId);
+		const channelId = parseId(params.channelId);
+		try {
+			unpinMessage(getDb(), locals.user!.id, groupId, channelId);
+		} catch (err) {
+			return failFrom(err, { action: 'unpin' });
+		}
+		publishChannelPin(getDb(), getHub(), groupId, channelId);
 	}
 };

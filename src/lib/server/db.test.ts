@@ -231,6 +231,24 @@ describe('migrations', () => {
 		expect(db.prepare('SELECT id, deleted_at FROM users').all()).toEqual([{ id: 1, deleted_at: null }]);
 	});
 
+	it('adds channel pins in migration 8: one per channel, gone with its channel or message', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		for (const m of MIGRATIONS.slice(0, 7)) m(db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			INSERT INTO groups (id, name, owner_id) VALUES (1, 'G', 1);
+			INSERT INTO channels (id, group_id, name) VALUES (1, 1, 'general');
+			INSERT INTO messages (id, channel_id, user_id, body) VALUES (1, 1, 1, 'hi'), (2, 1, 1, 'there');
+			PRAGMA user_version = 7;
+		`);
+		migrate(db);
+		db.exec('INSERT INTO channel_pins (channel_id, message_id, pinned_by) VALUES (1, 1, 1)');
+		expect(() => db.exec('INSERT INTO channel_pins (channel_id, message_id, pinned_by) VALUES (1, 2, 1)')).toThrow(/UNIQUE|PRIMARY KEY/);
+		db.exec('DELETE FROM messages WHERE id = 1');
+		expect(db.prepare('SELECT COUNT(*) AS n FROM channel_pins').get()).toEqual({ n: 0 });
+	});
+
 	it('upgrades a pre-versioning (v0) database without losing data', () => {
 		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
 		const path = join(dir, 'legacy.db');

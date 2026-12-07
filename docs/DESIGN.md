@@ -112,6 +112,7 @@ SQLite, accessed with `node:sqlite` `DatabaseSync`. The connection tuning in `PR
 | `invite_links` | id, token (unique), group_id, created_by, created_at, expires_at?, max_uses?, revoked_at?, uses | NULL `expires_at` = never; NULL `max_uses` = unlimited |
 | `mentions` | id, message_id, user_id | Only for members of the message's group, never self |
 | `attachments` | id, message_id?, direct_message_id?, stored_name (unique), original_name, mime_type, size, created_at | CHECK: exactly one of message_id / direct_message_id. `mime_type` is sniffed, never the client's claim |
+| `channel_pins` | channel_id (PK), message_id, pinned_by, pinned_at | At most one pinned message per channel (§6.15). Goes with its channel or message (cascade) |
 
 AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (groups, channels, invites, links, attachments), so a stale link can never resolve to a newer row.
 
@@ -126,8 +127,9 @@ AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (gro
 | 5 | `group_members.position` (per-user tab order) |
 | 6 | `users.avatar_name` and `avatar_type` (profile pictures), with a unique index on `avatar_name` |
 | 7 | `users.deleted_at` (deleted accounts) |
+| 8 | `channel_pins` (one pinned message per channel) |
 
-Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 8.**
+Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 9.**
 
 ---
 
@@ -184,7 +186,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/settings` | Profile picture, handle and display name; notification permission; own email; download your data; delete your account. Actions: `profile`, `avatar` (streaming upload), `removeAvatar`, `deleteAccount` |
 | `/settings/export` | Download everything held about you, as JSON (§6.13) |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group (creator) or leave group (members). Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `leaveGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
-| `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
+| `/groups/[groupId]/channels/[channelId]` | Channel: messages, pinned bar, members panel, composer. Actions: `send` (streaming upload), `setUploads`, `pin`, `unpin` |
 | `/dm`, `/dm/[userId]` | DM list, conversation. `/dm` action `open` (the sidebar's @handle box: an unknown handle is a small error under the box, never an error page). `/dm/[userId]` actions: `send` (streaming upload), `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
 | `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
@@ -295,6 +297,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - `direct-message` `{ senderId, recipientId, message }`, to both people (this includes invite DMs);
   - `mention` `{ notice }`, to the person mentioned.
   - `page` `{ from, at }`, to the person paged (§6.12).
+  - `channel-pin` `{ groupId, channelId, pin }`, to every member of the group, when a channel's pin is set (`pin`) or cleared (`null`) (§6.15).
 - **Recipients are looked up when sending**, so removing someone from a group stops their updates at once. A message is the same `Message` / `DirectMessage` shape the pages load, so it renders identically.
 - **Publishing:** the `send` actions (channel and DM) and the group `invite` action call `publishChannelMessage` / `publishDirectMessage` after the write commits. Publishing logs errors and never throws, because the message is already saved.
 - **Heartbeat** every 30s: each socket is pinged, and one that didn't answer the previous ping is dropped. Its session is also re-checked, and if it has ended (logged out anywhere) the socket closes with code 4401. The ping also stops proxies timing out idle sockets.
@@ -328,6 +331,18 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - A JSON download (`semaphore-<handle>-<date>.json`) with their account (including their own email), profile picture (base64), groups and roles, channel messages, all their DM conversations (both directions), invites sent and received, invite links, mentions of them, and session expiries.
   - Other people appear only as id, handle and display name. No password hashes or session tokens.
   - Attached files are listed with their `/files/<id>` links rather than embedded.
+
+### 6.15 Pinned messages (`pins.ts`)
+- **One per channel:** each channel has at most one pinned message (`channel_pins`, keyed by channel). Pinning another replaces it. It goes away with its channel, group or message (cascade).
+- **Who can pin:**
+  - Only the group creator can pin or unpin (`requireOwner`), and only a message in that same channel.
+  - Members are refused with 403 and outsiders with 404, as for other channel settings.
+- **The pinned bar:** a yellow bar between the message list and the composer, so it stays at the bottom of the chat while messages scroll.
+  - It shows "Pinned · author · time" and a one-line preview (`pinPreview` in `src/lib/pins.ts`: the text, or the attached files' names).
+  - Clicking it scrolls to the message and flashes it; if it's older than the messages loaded, a popup says so.
+  - The creator has an × to unpin.
+- **In the list:** the pinned message has a yellow edge and a "Pinned" tag. The creator gets a pin button on each message (faint until hovered; always visible on touch screens) that pins it, or unpins it if it's the current pin.
+- **Live:** the `pin`/`unpin` actions push `channel-pin` to the group (`publishChannelPin`). The page keeps the pin in a writable `$derived` that follows the loaded data (so switching channels shows that channel's pin) and is overwritten by pushed changes.
 
 ### 6.12 Paging
 - **Starting a page:**
