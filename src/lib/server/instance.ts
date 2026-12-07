@@ -7,8 +7,9 @@ let db: DB | undefined;
 let loginLimiters: LoginLimiters | undefined;
 
 /**
- * The app's configuration. In production, server.ts has already loaded it (honouring
- * `--config`); in `vite dev` it's found by searching the usual places.
+ * The app's configuration. In production, server.ts has already loaded it (and refuses to
+ * start without a config file). Under `vite dev` it's found by searching the usual places,
+ * falling back to the defaults so development works without one.
  */
 export function getConfig(): Config {
 	if (!config) {
@@ -17,8 +18,9 @@ export function getConfig(): Config {
 			config = fromServer;
 		} else {
 			// Deliberately not process.argv: under `vite dev`, those are Vite's arguments.
-			const { path, required } = resolveConfigPath([]);
-			config = loadConfig(path, required);
+			const found = resolveConfigPath([]);
+			config = found ? loadConfig(found.path, true) : loadConfig('config.toml');
+			if (!found) console.warn('[semaphore] dev: no config.toml found, using defaults');
 		}
 	}
 	return config;

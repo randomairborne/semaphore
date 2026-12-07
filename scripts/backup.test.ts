@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { listBackups } from '../src/lib/server/backup';
@@ -53,6 +53,13 @@ describe('npm run backup', () => {
 		const result = run(config);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toMatch(/No database at .*live\.db/);
+	});
+
+	it('fails clearly when no config file can be found', () => {
+		const root = (dir = mkdtempSync(join(tmpdir(), 'backup-cli-')));
+		const result = spawnSync(process.execPath, [resolve('scripts/backup.ts')], { cwd: root, encoding: 'utf8' });
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("Can't back up: No config file found.");
 	});
 
 	it('fails clearly when --config names a file that does not exist', () => {

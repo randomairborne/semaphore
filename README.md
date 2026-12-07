@@ -32,7 +32,7 @@ npm run backup     # take a backup now (safe while the server runs)
 2. `./config.toml`
 3. `/etc/semaphore/config.toml`
 
-Without a config file the defaults are used. Copy `config.example.toml` to get started; it documents every option. Unknown keys are an error, so typos don't go unnoticed. Relative paths resolve against the folder the config file is in.
+**A config file is required:** if none is found, `node server.ts` and `npm run backup` print where they looked and exit. (`npm run dev` alone falls back to the defaults, so development works without one.) Copy `config.example.toml` to get started; it documents every option. Unknown keys are an error, so typos don't go unnoticed. Relative paths resolve against the folder the config file is in.
 
 ```toml
 [organization]
@@ -80,6 +80,7 @@ Backups use SQLite's own Online Backup API (through `node:sqlite`'s `backup()`).
 Every push to `main` publishes `ghcr.io/randomairborne/semaphore:latest` for `linux/amd64` and `linux/arm64`. A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y` and `X`. See `.github/workflows/docker.yml`.
 
 ```sh
+cp docker/config.example.toml config.toml   # then set origin, etc.
 docker run -d --name semaphore -p 3000:3000 \
   -v ./config.toml:/etc/semaphore/config.toml:ro \
   -v semaphore-data:/data \
@@ -87,7 +88,7 @@ docker run -d --name semaphore -p 3000:3000 \
   ghcr.io/randomairborne/semaphore:latest
 ```
 
-- The image is configured only through its config file. Its default is `docker/config.toml`. Mount your own at `/etc/semaphore/config.toml`, keeping `[database] path` under `/data`, `[backup] directory` at `/backups`, and `[server]` on port 3000 (which the health check uses).
+- **The image has no built-in config; you must mount one** at `/etc/semaphore/config.toml`. Without one, the container prints where it looked and exits. Start from `docker/config.example.toml`, which already points `[database] path` under `/data`, `[backup] directory` at `/backups`, and `[server]` at port 3000 (the port the health check uses).
 - The database is in the `/data` volume and backups go to `/backups`.
 - The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
 - Take a backup on demand with `docker exec semaphore npm run backup`.

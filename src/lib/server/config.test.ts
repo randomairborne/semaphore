@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
 	CONFIG_SEARCH_PATHS,
 	ConfigError,
+	NO_CONFIG_MESSAGE,
 	adapterEnvironment,
 	loadConfig,
+	loadRequiredConfig,
 	parseConfig,
 	resolveConfigPath
 } from './config';
@@ -115,9 +117,9 @@ describe('parseConfig', () => {
 
 describe('resolveConfigPath', () => {
 	const none = () => false;
-	it('uses --config <path> or --config=<path>, which must then exist', () => {
-		expect(resolveConfigPath(['--config', '/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', required: true });
-		expect(resolveConfigPath(['--config=/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', required: true });
+	it('uses --config <path> or --config=<path>', () => {
+		expect(resolveConfigPath(['--config', '/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', explicit: true });
+		expect(resolveConfigPath(['--config=/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', explicit: true });
 	});
 	it('rejects --config without a path', () => {
 		expect(() => resolveConfigPath(['--config'], none)).toThrow(/expects a file path/);
@@ -128,12 +130,33 @@ describe('resolveConfigPath', () => {
 		expect(CONFIG_SEARCH_PATHS).toEqual(['config.toml', '/etc/semaphore/config.toml']);
 		expect(resolveConfigPath([], (p) => p === '/etc/semaphore/config.toml')).toEqual({
 			path: '/etc/semaphore/config.toml',
-			required: false
+			explicit: false
 		});
-		expect(resolveConfigPath([], () => true)).toEqual({ path: 'config.toml', required: false });
+		expect(resolveConfigPath([], () => true)).toEqual({ path: 'config.toml', explicit: false });
 	});
-	it('falls back to ./config.toml (defaults) when nothing exists', () => {
-		expect(resolveConfigPath([], none)).toEqual({ path: 'config.toml', required: false });
+	it('returns null when there is no --config and nothing exists', () => {
+		expect(resolveConfigPath([], none)).toBeNull();
+	});
+});
+
+describe('loadRequiredConfig', () => {
+	it('explains where it looked when no config file exists', () => {
+		const attempt = () => loadRequiredConfig([], () => false);
+		expect(attempt).toThrow(ConfigError);
+		expect(attempt).toThrow(NO_CONFIG_MESSAGE);
+		expect(NO_CONFIG_MESSAGE).toBe(
+			'No config file found.\n' +
+				'Semaphore looked for: ./config.toml, /etc/semaphore/config.toml\n' +
+				'Copy config.example.toml to config.toml and edit it, or pass --config /path/to/config.toml.'
+		);
+	});
+	it('errors when --config names a missing file', () => {
+		expect(() => loadRequiredConfig(['--config', '/definitely/not/here.toml'])).toThrow(
+			/here\.toml: file not found/
+		);
+	});
+	it('loads the file it finds', () => {
+		expect(loadRequiredConfig(['--config', 'config.example.toml']).source).toMatch(/config\.example\.toml$/);
 	});
 });
 
@@ -190,8 +213,8 @@ describe('loadConfig', () => {
 		expect(config.backup.directory).toBe(join(dir, 'nightly'));
 	});
 
-	it("the Docker image's config is valid and uses the container volumes", () => {
-		const config = parseConfig(readFileSync('docker/config.toml', 'utf8'), '/etc/semaphore');
+	it('the Docker example config is valid and uses the container volumes', () => {
+		const config = parseConfig(readFileSync('docker/config.example.toml', 'utf8'), '/etc/semaphore');
 		expect(config.database.path).toBe('/data/chat.db');
 		expect(config.backup).toMatchObject({ enabled: true, directory: '/backups' });
 		expect(config.server).toMatchObject({ host: '0.0.0.0', port: 3000 });

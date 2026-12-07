@@ -32,7 +32,7 @@ describe('landing page copy', () => {
 	it('run recipes match the Dockerfile and config the app actually uses', () => {
 		const [docker, source] = RUN_RECIPES;
 		const dockerfile = readFileSync('Dockerfile', 'utf8');
-		const containerConfig = readFileSync('docker/config.toml', 'utf8');
+		const containerConfig = readFileSync('docker/config.example.toml', 'utf8');
 		expect(docker.code).toContain('ghcr.io/randomairborne/semaphore');
 		for (const volume of ['/data', '/backups']) {
 			expect(docker.code).toContain(`:${volume}`);
@@ -42,6 +42,9 @@ describe('landing page copy', () => {
 		expect(dockerfile).toMatch(/EXPOSE 3000/);
 		expect(docker.code).toContain(':/etc/semaphore/config.toml');
 		expect(dockerfile).toMatch(/CMD \["node", "server\.ts"\]/);
+		// The image ships no config of its own: admins must mount one.
+		expect(dockerfile).not.toMatch(/COPY[^\n]*config[^\n]*\/etc\/semaphore/);
+		expect(docker.code).toMatch(/cp docker\/config\.example\.toml config\.toml/);
 		expect(source.code).toContain('cp config.example.toml config.toml');
 		expect(source.code).toContain('node server.ts');
 	});
@@ -50,7 +53,7 @@ describe('landing page copy', () => {
 			...RUN_RECIPES.map((r) => r.code),
 			readFileSync('README.md', 'utf8'),
 			readFileSync('config.example.toml', 'utf8'),
-			readFileSync('docker/config.toml', 'utf8')
+			readFileSync('docker/config.example.toml', 'utf8')
 		].join('\n');
 		expect(docs).not.toMatch(/(^|\s)-e\s|--env\b/m); // docker run -e / --env
 		expect(docs).not.toMatch(/\b(ORIGIN|ADDRESS_HEADER|XFF_DEPTH|SEMAPHORE_CONFIG|DATABASE_PATH|PORT|HOST)=/);

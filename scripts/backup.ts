@@ -11,15 +11,14 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBackup, pruneBackups } from '../src/lib/server/backup.ts';
-import { ConfigError, loadConfig, resolveConfigPath } from '../src/lib/server/config.ts';
+import { ConfigError, loadRequiredConfig } from '../src/lib/server/config.ts';
 
 let config;
 try {
-	const { path, required } = resolveConfigPath(process.argv.slice(2));
-	config = loadConfig(path, required);
+	config = loadRequiredConfig(process.argv.slice(2));
 } catch (err) {
 	if (!(err instanceof ConfigError)) throw err;
-	console.error(`Invalid configuration: ${err.message}`);
+	console.error(`Can't back up: ${err.message}`);
 	process.exit(1);
 }
 const { path: dbPath } = config.database;

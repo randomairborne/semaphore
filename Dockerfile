@@ -20,8 +20,9 @@ RUN npm run build \
 FROM node:${NODE_VERSION}-alpine
 WORKDIR /app
 
-# No ENV: everything is configured in config.toml. The image's default config is at
-# /etc/semaphore/config.toml (found automatically); mount your own file there to change it.
+# No ENV and no built-in config: mount your config.toml at /etc/semaphore/config.toml
+# (docker/config.example.toml is a starting point). Without one, the container prints
+# where it looked and exits.
 
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
@@ -30,7 +31,6 @@ COPY --from=build /app/server.ts ./
 # `npm run backup` (or `node scripts/backup.ts`) for on-demand backups inside the container.
 COPY --from=build /app/scripts/backup.ts ./scripts/
 COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts ./src/lib/server/
-COPY docker/config.toml /etc/semaphore/config.toml
 COPY --from=build --chown=node:node /volumes/data /data
 COPY --from=build --chown=node:node /volumes/backups /backups
 

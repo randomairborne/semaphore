@@ -59,11 +59,19 @@ export const DEFAULTS = {
 } as const;
 
 export class ConfigError extends Error {
-	constructor(source: string, message: string) {
-		super(`${source}: ${message}`);
+	/** `source` (a file path, or a flag like "--config") prefixes the message when given. */
+	constructor(source: string | null, message: string) {
+		super(source ? `${source}: ${message}` : message);
 		this.name = 'ConfigError';
 	}
 }
+
+/** Shown when no config file exists in any of the places Semaphore looks. */
+export const NO_CONFIG_MESSAGE = [
+	'No config file found.',
+	`Semaphore looked for: ${CONFIG_SEARCH_PATHS.map((p) => (p.startsWith('/') ? p : `./${p}`)).join(', ')}`,
+	'Copy config.example.toml to config.toml and edit it, or pass --config /path/to/config.toml.'
+].join('\n');
 
 type Table = Record<string, unknown>;
 const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -195,23 +203,36 @@ export function loadConfig(path: string, required = false): Config {
 
 /**
  * Which config file to use, from command-line arguments: `--config <path>` (or
- * `--config=<path>`) names one explicitly, and it must exist. Otherwise the first of
- * CONFIG_SEARCH_PATHS that exists; if none do, defaults (relative to ./config.toml).
+ * `--config=<path>`) names one explicitly. Otherwise the first of CONFIG_SEARCH_PATHS that
+ * exists. Returns null when there is no --config and none of those exist.
  */
 export function resolveConfigPath(
 	args: readonly string[],
 	exists: (path: string) => boolean = existsSync
-): { path: string; required: boolean } {
+): { path: string; explicit: boolean } | null {
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === '--config' || arg.startsWith('--config=')) {
 			const value = arg === '--config' ? args[i + 1] : arg.slice('--config='.length);
 			if (!value || value.startsWith('--')) throw new ConfigError('--config', 'expects a file path');
-			return { path: value, required: true };
+			return { path: value, explicit: true };
 		}
 	}
 	const found = CONFIG_SEARCH_PATHS.find((p) => exists(p));
-	return { path: found ?? CONFIG_SEARCH_PATHS[0], required: false };
+	return found ? { path: found, explicit: false } : null;
+}
+
+/**
+ * Load the config for the server and the backup command, which require a config file:
+ * there is no built-in fallback, so a missing file is an error explaining where to put one.
+ */
+export function loadRequiredConfig(
+	args: readonly string[],
+	exists: (path: string) => boolean = existsSync
+): Config {
+	const found = resolveConfigPath(args, exists);
+	if (!found) throw new ConfigError(null, NO_CONFIG_MESSAGE);
+	return loadConfig(found.path, true);
 }
 
 /**

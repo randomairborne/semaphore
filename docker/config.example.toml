@@ -1,5 +1,10 @@
-# Config used inside the Docker image. To change it, mount your own file over
-# /etc/semaphore/config.toml (config.example.toml documents every option).
+# Starting point for running Semaphore in Docker. The image has no built-in config:
+# copy this to config.toml, edit it, and mount it at /etc/semaphore/config.toml:
+#
+#   docker run ... -v ./config.toml:/etc/semaphore/config.toml:ro ...
+#
+# The paths below match the image's /data and /backups volumes, and port 3000 matches
+# its health check. config.example.toml in the repository documents every option.
 
 # [organization]
 # name = "Acme Corp"

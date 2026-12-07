@@ -101,7 +101,8 @@ export interface RunRecipe {
 export const RUN_RECIPES: RunRecipe[] = [
 	{
 		caption: 'With Docker (images for x86-64 and ARM64)',
-		code: `docker run -d --name semaphore -p 3000:3000 \\
+		code: `cp docker/config.example.toml config.toml   # set origin, etc.
+docker run -d --name semaphore -p 3000:3000 \\
   -v ./config.toml:/etc/semaphore/config.toml:ro \\
   -v semaphore-data:/data \\
   -v /mnt/backups/semaphore:/backups \\

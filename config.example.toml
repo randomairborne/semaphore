@@ -5,7 +5,8 @@
 #   1. the file given with --config (node server.ts --config /path/to/config.toml)
 #   2. ./config.toml
 #   3. /etc/semaphore/config.toml
-# If none exists, the defaults shown here are used.
+# A config file is required: if none exists, Semaphore says where it looked and exits.
+# Any setting left out of this file uses the default shown here.
 #
 # Relative paths are resolved against the folder this file is in.
 
