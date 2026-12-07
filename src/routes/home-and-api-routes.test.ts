@@ -22,6 +22,7 @@ describe('root layout', () => {
 			organization: 'Acme',
 			user: null,
 			groups: [],
+			channelIds: {},
 			pendingInvites: 0
 		});
 	});
@@ -29,7 +30,7 @@ describe('root layout', () => {
 	it("gives members their groups (in their order) and pending invites", async () => {
 		const ada = makeUser(getDb(), 'ada');
 		const bob = makeUser(getDb(), 'bob');
-		createGroup(getDb(), ada.id, 'Mine');
+		const mine = createGroup(getDb(), ada.id, 'Mine');
 		const theirs = createGroup(getDb(), bob.id, 'Theirs');
 		inviteToGroup(getDb(), bob.id, theirs.id, 'ada');
 		const data = await okValue<{ user: unknown; groups: { name: string }[]; pendingInvites: number }>(() =>
@@ -38,6 +39,10 @@ describe('root layout', () => {
 		expect(data.user).toEqual(ada);
 		expect(data.groups.map((g) => g.name)).toEqual(['Mine']);
 		expect(data.pendingInvites).toBe(1);
+		// Each of their groups' channels, for returning to the last one open (not the invited group's).
+		const { channelIds } = data as unknown as { channelIds: Record<string, number[]> };
+		expect(Object.keys(channelIds)).toEqual([String(mine.id)]);
+		expect(channelIds[mine.id]).toHaveLength(1); // #general
 	});
 });
 

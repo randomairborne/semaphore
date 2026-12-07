@@ -2,13 +2,22 @@
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { dropIndex, moveAnnouncement, moveItem } from '#lib/reorder.ts';
+	import { groupLink } from '#lib/last-channel.ts';
+	import { lastChannels } from '#lib/last-channel.svelte.ts';
 	import { showError } from '#lib/toasts.svelte.ts';
 
 	interface Group {
 		id: number;
 		name: string;
 	}
-	let { groups: serverGroups }: { groups: Group[] } = $props();
+	let {
+		groups: serverGroups,
+		channelIds
+	}: { groups: Group[]; /** Each group's channel ids, to check a remembered channel still exists. */ channelIds?: Record<string, number[]> } =
+		$props();
+
+	/** A tab returns to the channel last open in that group (if it still exists), else the group page. */
+	const tabHref = (groupId: number) => groupLink(groupId, lastChannels.map, channelIds);
 
 	/** The order shown: the server's, overridden locally the moment a tab is moved. */
 	let groups = $derived(serverGroups);
@@ -91,15 +100,15 @@
 
 <nav class="tabs" aria-label="Groups" aria-describedby="group-tabs-help" bind:this={nav}>
 	{#each groups as group, i (group.id)}
-		{@const href = `/groups/${group.id}`}
+		{@const base = `/groups/${group.id}`}
 		<a
-			{href}
+			href={tabHref(group.id)}
 			class="tab"
-			class:active={isActive(href)}
+			class:active={isActive(base)}
 			class:dragging={dragIndex === i}
 			class:drop-before={showsDrop(i, 'before')}
 			class:drop-after={showsDrop(i, 'after')}
-			aria-current={isActive(href) ? 'page' : undefined}
+			aria-current={isActive(base) ? 'page' : undefined}
 			data-group-id={group.id}
 			draggable="true"
 			title="Drag to reorder (or Alt+← / Alt+→)"

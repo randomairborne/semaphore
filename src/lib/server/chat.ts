@@ -140,6 +140,23 @@ export function listGroupsForUser(db: DB, userId: number): Group[] {
 }
 
 /**
+ * The channel ids of every group the user belongs to, keyed by group id. The browser uses these
+ * to check that the channel it remembers for a group still exists before taking you back to it.
+ */
+export function channelIdsByGroup(db: DB, userId: number): Record<number, number[]> {
+	const rows = db
+		.prepare(
+			`SELECT c.group_id, c.id FROM channels c
+			 JOIN group_members m ON m.group_id = c.group_id AND m.user_id = ?
+			 ORDER BY c.group_id, c.id`
+		)
+		.all(userId) as { group_id: number; id: number }[];
+	const byGroup: Record<number, number[]> = {};
+	for (const { group_id, id } of rows) (byGroup[group_id] ??= []).push(id);
+	return byGroup;
+}
+
+/**
  * Save the order of the user's group tabs. `groupIds` must list exactly the groups they
  * belong to, each once; this only ever changes their own order, never anyone else's.
  */

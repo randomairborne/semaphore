@@ -87,7 +87,7 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/realtime-bridge.ts` | Hands the HTTP server's upgrades to the app's handler (run directly by Node from `server.ts`, §11) |
 | `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
 | `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
-| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `about.ts` (landing copy) |
+| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `last-channel.ts` (returning to a group's last channel), `about.ts` (landing copy) |
 | `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, `DrawerToggle`, `DrawerScrim`, …) |
 | `src/routes/` | Pages, actions and `+server.ts` endpoints (§5) |
 
@@ -220,6 +220,12 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - Drag and drop (HTML5 DnD), or Alt+←/→ on a focused tab, with a screen-reader announcement.
 - The new order shows immediately (a writable `$derived` override in `GroupTabs.svelte`) and is saved with `PUT /api/group-order`. If saving fails it reverts and shows a popup.
 - `reorderGroups` only accepts exactly the user's own set of groups.
+- **Returning to the last channel:** a group's tab opens the channel last open in that group, falling back to the group page.
+  - The memory is per browser and per user, in `localStorage` (`semaphore:last-channels:<userId>`, via `last-channel.svelte.ts`). It's deliberately not stored on the server.
+  - The root layout records each page shown (`afterVisit` in `last-channel.ts`).
+  - The root layout also sends each group's current channel ids (`channelIdsByGroup`), so a tab only links to a remembered channel that still exists.
+  - If one was deleted by someone else while the tab was open, the first click shows the not-found page and the channel is forgotten, so the next click goes to the group page.
+  - The server renders plain `/groups/<id>` links; the remembered ones apply after hydration.
 
 ### 6.6 Uploads
 - **Config:** `[uploads] enabled`, `directory`, and `max_file_size_mb` (≤ 1024). There's a per-channel switch for the group creator; DMs follow the server setting only.

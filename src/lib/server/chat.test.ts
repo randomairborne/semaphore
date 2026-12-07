@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CONVERSATION_PREVIEW_LENGTH,
 	MAX_MESSAGE_LENGTH,
+	channelIdsByGroup,
 	previewText,
 	countPendingInvites,
 	createChannel,
@@ -275,6 +276,24 @@ describe('direct messages', () => {
 		expect(() => sendDirectMessage(db, alice.id, alice.id, 'hi')).toThrow(status(400));
 		expect(() => sendDirectMessage(db, alice.id, 999, 'hi')).toThrow(status(404));
 		expect(() => listDirectMessages(db, alice.id, 999)).toThrow(status(404));
+	});
+});
+
+describe('channelIdsByGroup', () => {
+	it("lists the channels of each of the user's groups, and only those", () => {
+		const { db, alice, bob, group, general } = setup();
+		const extra = createChannel(db, alice.id, group.id, 'extra');
+		const bobs = createGroup(db, bob.id, 'Bob only');
+		const [bobsGeneral] = listChannels(db, bobs.id, bob.id);
+		expect(channelIdsByGroup(db, alice.id)).toEqual({ [group.id]: [general.id, extra.id] });
+		expect(channelIdsByGroup(db, bob.id)).toEqual({ [bobs.id]: [bobsGeneral.id] });
+	});
+	it('drops a group once the user is removed from it', () => {
+		const { db, alice, bob, group } = setup();
+		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob').inviteId, true);
+		expect(Object.keys(channelIdsByGroup(db, bob.id))).toEqual([String(group.id)]);
+		removeMember(db, alice.id, group.id, bob.id);
+		expect(channelIdsByGroup(db, bob.id)).toEqual({});
 	});
 });
 

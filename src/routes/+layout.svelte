@@ -18,6 +18,7 @@
 	} from '#lib/notification-permission.svelte.ts';
 	import { mentionNotification, shouldNotify, type MentionNotice } from '#lib/notifications.ts';
 	import { connectRealtime, onRealtime } from '#lib/realtime-client.ts';
+	import { loadLastChannels, recordVisit } from '#lib/last-channel.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -28,6 +29,14 @@
 	// every time the layout's data reloads). Pages listen for their own messages; mentions are
 	// handled here, in every tab, since that's when a notification matters.
 	const userId = $derived(data.user?.id);
+
+	// Remember the channel open in each group, so switching back to the group returns to it.
+	$effect(() => {
+		if (userId !== undefined) loadLastChannels(userId);
+	});
+	$effect(() => {
+		recordVisit(page.url.pathname, page.error !== null);
+	});
 	$effect(() => {
 		if (userId === undefined) return;
 		const stopListening = onRealtime((event) => {
@@ -79,7 +88,7 @@
 				<span class="dm-icon" aria-hidden="true">@</span>
 				{#if data.pendingInvites > 0}<span class="badge" aria-hidden="true">{data.pendingInvites}</span>{/if}
 			</a>
-			<GroupTabs groups={data.groups} />
+			<GroupTabs groups={data.groups} channelIds={data.channelIds} />
 			<button class="add-group" commandfor="new-group-dialog" command="show-modal" title="Create a group" aria-label="Create a group">
 				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
 			</button>
