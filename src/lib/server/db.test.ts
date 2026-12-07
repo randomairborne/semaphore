@@ -2,7 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PRAGMAS, openDb, transaction } from './db';
+import { DatabaseSync } from 'node:sqlite';
+import { MIGRATIONS, PRAGMAS, SCHEMA_VERSION, migrate, openDb, transaction } from './db';
+
+let dir: string | undefined;
+afterEach(() => {
+	if (dir) rmSync(dir, { recursive: true, force: true });
+	dir = undefined;
+});
 
 describe('openDb', () => {
 	it('creates all tables', () => {
@@ -60,11 +67,6 @@ describe('transaction', () => {
 
 describe('pragmas', () => {
 	// WAL and mmap only apply to file-backed databases, so test against a temp file.
-	let dir: string | undefined;
-	afterEach(() => {
-		if (dir) rmSync(dir, { recursive: true, force: true });
-		dir = undefined;
-	});
 
 	const read = (db: ReturnType<typeof openDb>, name: string) =>
 		Object.values(db.prepare(`PRAGMA ${name}`).get() as object)[0];
@@ -106,5 +108,64 @@ describe('ids', () => {
 		const two = add('two');
 		db.prepare('DELETE FROM channels WHERE id = ?').run(two);
 		expect(add('three')).toBeGreaterThan(two);
+	});
+});
+
+describe('migrations', () => {
+	const version = (db: ReturnType<typeof openDb>) =>
+		(db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+	const columns = (db: ReturnType<typeof openDb>, table: string) =>
+		db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; notnull: number }[];
+
+	it('brings a fresh database to the latest version', () => {
+		const db = openDb(':memory:');
+		expect(version(db)).toBe(SCHEMA_VERSION);
+		const link = columns(db, 'invite_links');
+		expect(link.find((c) => c.name === 'max_uses')).toBeDefined();
+		expect(link.find((c) => c.name === 'expires_at')?.notnull).toBe(0);
+		expect(columns(db, 'mentions').map((c) => c.name)).toEqual(['id', 'message_id', 'user_id']);
+	});
+
+	it('upgrades a pre-versioning (v0) database without losing data', () => {
+		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
+		const path = join(dir, 'legacy.db');
+		// Simulate a database created before migrations existed: baseline tables, user_version 0.
+		const legacy = new DatabaseSync(path);
+		legacy.exec('PRAGMA foreign_keys = ON');
+		MIGRATIONS[0](legacy);
+		legacy.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			INSERT INTO groups (id, name, owner_id) VALUES (1, 'G', 1);
+			INSERT INTO invite_links (id, token, group_id, created_by, expires_at, uses)
+				VALUES (7, 'tok_tok_tok_tok_tok_', 1, 1, 123, 2);
+		`);
+		expect(version(legacy as never)).toBe(0);
+		legacy.close();
+
+		const db = openDb(path);
+		expect(version(db)).toBe(SCHEMA_VERSION);
+		expect(db.prepare('SELECT id, token, expires_at, max_uses, uses FROM invite_links').all()).toEqual([
+			{ id: 7, token: 'tok_tok_tok_tok_tok_', expires_at: 123, max_uses: null, uses: 2 }
+		]);
+		expect(db.prepare('SELECT handle FROM users').all()).toEqual([{ handle: 'a' }]);
+		// AUTOINCREMENT continues past the copied rows.
+		db.prepare("INSERT INTO invite_links (token, group_id, created_by) VALUES ('t2t2t2t2t2t2t2t2', 1, 1)").run();
+		expect(db.prepare("SELECT id FROM invite_links WHERE token = 't2t2t2t2t2t2t2t2'").get()).toEqual({ id: 8 });
+		db.close();
+	});
+
+	it('is a no-op when reopening an up-to-date database', () => {
+		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
+		const path = join(dir, 'x.db');
+		openDb(path).close();
+		const db = openDb(path);
+		expect(version(db)).toBe(SCHEMA_VERSION);
+		db.close();
+	});
+
+	it('refuses to open a database from a newer version of the app', () => {
+		const db = openDb(':memory:');
+		db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+		expect(() => migrate(db)).toThrow(/newer than this app/);
 	});
 });

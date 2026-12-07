@@ -2,8 +2,28 @@ import { randomBytes } from 'node:crypto';
 import { transaction, type DB } from './db';
 import { getGroupForMember, isMember } from './chat';
 import { ChatError, type PublicUser } from './types';
+import { DEFAULT_EXPIRY_MS, EXPIRY_CHOICES, MAX_USES_CHOICES } from '../invite-options';
 
-export const INVITE_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const INVITE_LINK_TTL_MS = DEFAULT_EXPIRY_MS;
+
+export interface InviteLinkOptions {
+	/** Lifetime in ms from creation; null = never expires. Defaults to 7 days. */
+	expiresInMs?: number | null;
+	/** How many people may join with it; null = unlimited (the default). */
+	maxUses?: number | null;
+}
+
+/**
+ * Parse the create-link form. Only the offered choices are accepted, so the server never
+ * trusts arbitrary durations or counts from the client. '' means never / no limit.
+ */
+export function parseInviteLinkOptions(expires: string, maxUses: string): Required<InviteLinkOptions> {
+	const expiry = EXPIRY_CHOICES.find((c) => (c.ms === null ? '' : String(c.ms)) === expires);
+	if (!expiry) throw new ChatError(400, 'Choose a valid expiry time.');
+	const uses = MAX_USES_CHOICES.find((c) => (c.uses === null ? '' : String(c.uses)) === maxUses);
+	if (!uses) throw new ChatError(400, 'Choose a valid number of uses.');
+	return { expiresInMs: expiry.ms, maxUses: uses.uses };
+}
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
 /** True if `value` looks like an invite token; used before putting it into a URL. */
@@ -15,8 +35,11 @@ export interface InviteLink {
 	id: number;
 	token: string;
 	createdAt: number;
-	expiresAt: number;
+	/** null = never expires */
+	expiresAt: number | null;
 	uses: number;
+	/** null = unlimited */
+	maxUses: number | null;
 	creator: PublicUser;
 	/** Whether the viewing user may revoke it (its creator or the group owner). */
 	canRevoke: boolean;
@@ -35,39 +58,51 @@ interface LinkRow {
 	group_name: string;
 	owner_id: number;
 	created_by: number;
-	expires_at: number;
-	revoked_at: number | null;
 }
+
+/** SQL condition for a link that can still be used at time `?`. */
+const USABLE = `l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > ?)
+	AND (l.max_uses IS NULL OR l.uses < l.max_uses)`;
 
 /** Looks up a usable (unrevoked, unexpired) link, or null. */
 function findActiveLink(db: DB, token: string, now: number): LinkRow | null {
 	if (!isInviteToken(token)) return null;
 	const row = db
 		.prepare(
-			`SELECT l.id, l.group_id, g.name AS group_name, g.owner_id, l.created_by, l.expires_at, l.revoked_at
-			 FROM invite_links l JOIN groups g ON g.id = l.group_id WHERE l.token = ?`
+			`SELECT l.id, l.group_id, g.name AS group_name, g.owner_id, l.created_by
+			 FROM invite_links l JOIN groups g ON g.id = l.group_id WHERE l.token = ? AND ${USABLE}`
 		)
-		.get(token) as LinkRow | undefined;
-	if (!row || row.revoked_at !== null || row.expires_at <= now) return null;
-	return { ...row };
+		.get(token, now) as LinkRow | undefined;
+	return row ? { ...row } : null;
 }
 
-/** Any member can create a link; it lasts INVITE_LINK_TTL_MS and can be used any number of times. */
+/** Any member can create a link. Defaults: expires in 7 days, unlimited uses. */
 export function createInviteLink(
 	db: DB,
 	userId: number,
 	groupId: number,
+	options: InviteLinkOptions = {},
 	now = Date.now()
-): { id: number; token: string; expiresAt: number } {
+): { id: number; token: string; expiresAt: number | null; maxUses: number | null } {
 	getGroupForMember(db, groupId, userId);
+	const expiresInMs = options.expiresInMs === undefined ? INVITE_LINK_TTL_MS : options.expiresInMs;
+	const maxUses = options.maxUses ?? null;
+	if (expiresInMs !== null && !(Number.isInteger(expiresInMs) && expiresInMs > 0)) {
+		throw new ChatError(400, 'Choose a valid expiry time.');
+	}
+	if (maxUses !== null && !(Number.isInteger(maxUses) && maxUses > 0)) {
+		throw new ChatError(400, 'Choose a valid number of uses.');
+	}
 	const token = randomBytes(16).toString('base64url');
-	const expiresAt = now + INVITE_LINK_TTL_MS;
+	const expiresAt = expiresInMs === null ? null : now + expiresInMs;
 	const id = Number(
 		db
-			.prepare('INSERT INTO invite_links (token, group_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-			.run(token, groupId, userId, now, expiresAt).lastInsertRowid
+			.prepare(
+				'INSERT INTO invite_links (token, group_id, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)'
+			)
+			.run(token, groupId, userId, now, expiresAt, maxUses).lastInsertRowid
 	);
-	return { id, token, expiresAt };
+	return { id, token, expiresAt, maxUses };
 }
 
 /** Active links for a group, newest first. Members only. */
@@ -75,17 +110,19 @@ export function listInviteLinks(db: DB, userId: number, groupId: number, now = D
 	const group = getGroupForMember(db, groupId, userId);
 	const rows = db
 		.prepare(
-			`SELECT l.id, l.token, l.created_at, l.expires_at, l.uses, u.id AS user_id, u.handle, u.display_name
+			`SELECT l.id, l.token, l.created_at, l.expires_at, l.uses, l.max_uses,
+			        u.id AS user_id, u.handle, u.display_name
 			 FROM invite_links l JOIN users u ON u.id = l.created_by
-			 WHERE l.group_id = ? AND l.revoked_at IS NULL AND l.expires_at > ?
+			 WHERE l.group_id = ? AND ${USABLE}
 			 ORDER BY l.id DESC`
 		)
 		.all(groupId, now) as unknown as {
 		id: number;
 		token: string;
 		created_at: number;
-		expires_at: number;
+		expires_at: number | null;
 		uses: number;
+		max_uses: number | null;
 		user_id: number;
 		handle: string;
 		display_name: string;
@@ -96,6 +133,7 @@ export function listInviteLinks(db: DB, userId: number, groupId: number, now = D
 		createdAt: r.created_at,
 		expiresAt: r.expires_at,
 		uses: r.uses,
+		maxUses: r.max_uses,
 		creator: { id: r.user_id, handle: r.handle, displayName: r.display_name },
 		canRevoke: r.user_id === userId || group.ownerId === userId
 	}));
@@ -114,7 +152,7 @@ export function revokeInviteLink(db: DB, userId: number, groupId: number, linkId
 	db.prepare('UPDATE invite_links SET revoked_at = ? WHERE id = ?').run(now, linkId);
 }
 
-/** What the invite page shows; null if the link is unknown, expired or revoked. */
+/** What the invite page shows; null if the link is unknown, expired, used up or revoked. */
 export function previewInviteLink(db: DB, token: string, now = Date.now()): InviteLinkPreview | null {
 	const link = findActiveLink(db, token, now);
 	if (!link) return null;
@@ -125,7 +163,8 @@ export function previewInviteLink(db: DB, token: string, now = Date.now()): Invi
 }
 
 /**
- * Join the link's group. Idempotent: existing members are simply returned the group id.
+ * Join the link's group, using up one of its uses. Idempotent: existing members are simply
+ * returned the group id (without using up a use).
  * Any pending DM invites to the same group are marked accepted. Returns the group id.
  */
 export function redeemInviteLink(db: DB, userId: number, token: string, now = Date.now()): number {
@@ -133,11 +172,15 @@ export function redeemInviteLink(db: DB, userId: number, token: string, now = Da
 	if (!link) throw new ChatError(404, 'This invite link is invalid or has expired.');
 	if (isMember(db, link.group_id, userId)) return link.group_id;
 	transaction(db, () => {
+		// Claim a use atomically so a limited link can't be over-redeemed.
+		const claimed = db
+			.prepare('UPDATE invite_links SET uses = uses + 1 WHERE id = ? AND (max_uses IS NULL OR uses < max_uses)')
+			.run(link.id);
+		if (claimed.changes !== 1) throw new ChatError(404, 'This invite link is invalid or has expired.');
 		db.prepare("INSERT INTO group_members (group_id, user_id, role) VALUES (?, ?, 'member')").run(
 			link.group_id,
 			userId
 		);
-		db.prepare('UPDATE invite_links SET uses = uses + 1 WHERE id = ?').run(link.id);
 		db.prepare(
 			"UPDATE invites SET status = 'accepted' WHERE group_id = ? AND invitee_id = ? AND status = 'pending'"
 		).run(link.group_id, userId);

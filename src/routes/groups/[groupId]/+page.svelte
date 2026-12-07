@@ -4,6 +4,7 @@
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import { confirmSubmit } from '#lib/confirm.ts';
 	import { formatTimeUntil } from '#lib/format.ts';
+	import { DEFAULT_EXPIRY_MS, EXPIRY_CHOICES, MAX_USES_CHOICES, choiceValue } from '#lib/invite-options.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -33,9 +34,26 @@
 	<section>
 		<h2>Invite links</h2>
 		<p class="muted">
-			Anyone with a link can join for the next 7 days. People without an account are asked to sign up first.
+			Anyone with a link can join until it expires or runs out of uses. People without an account are asked to
+			sign up first.
 		</p>
-		<form method="POST" action="?/createLink" use:enhance={() => ({ update }) => update({ reset: false })}>
+		<form method="POST" action="?/createLink" use:enhance={() => ({ update }) => update({ reset: false })} class="link-options">
+			<label>
+				Expire after
+				<select name="expires">
+					{#each EXPIRY_CHOICES as c (c.label)}
+						<option value={choiceValue(c.ms)} selected={c.ms === DEFAULT_EXPIRY_MS}>{c.label}</option>
+					{/each}
+				</select>
+			</label>
+			<label>
+				Max uses
+				<select name="maxUses">
+					{#each MAX_USES_CHOICES as c (c.label)}
+						<option value={choiceValue(c.uses)}>{c.label}</option>
+					{/each}
+				</select>
+			</label>
 			<button>Create invite link</button>
 		</form>
 		{#if (form?.action === 'createLink' || form?.action === 'revokeLink') && form.error}
@@ -56,8 +74,11 @@
 							{/if}
 						</div>
 						<p class="muted small">
-							By {link.creator.displayName} · expires {formatTimeUntil(link.expiresAt)} · used {link.uses}
-							{link.uses === 1 ? 'time' : 'times'}
+							By {link.creator.displayName} ·
+							{link.expiresAt === null ? 'never expires' : `expires ${formatTimeUntil(link.expiresAt)}`} ·
+							{link.maxUses === null
+								? `used ${link.uses} ${link.uses === 1 ? 'time' : 'times'}`
+								: `${link.uses} of ${link.maxUses} uses`}
 						</p>
 					</li>
 				{/each}

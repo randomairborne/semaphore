@@ -2,7 +2,12 @@ import { redirect } from '@sveltejs/kit';
 import { createChannel, deleteChannel, deleteGroup, inviteToGroup } from '#lib/server/chat.ts';
 import { failFrom, formString, parseId, safeRedirectPath } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
-import { createInviteLink, listInviteLinks, revokeInviteLink } from '#lib/server/invite-links.ts';
+import {
+	createInviteLink,
+	listInviteLinks,
+	parseInviteLinkOptions,
+	revokeInviteLink
+} from '#lib/server/invite-links.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, locals }) => ({
@@ -10,9 +15,11 @@ export const load: PageServerLoad = ({ params, locals }) => ({
 });
 
 export const actions: Actions = {
-	createLink: ({ params, locals }) => {
+	createLink: async ({ request, params, locals }) => {
+		const data = await request.formData();
 		try {
-			const { id } = createInviteLink(getDb(), locals.user!.id, parseId(params.groupId));
+			const options = parseInviteLinkOptions(formString(data, 'expires'), formString(data, 'maxUses'));
+			const { id } = createInviteLink(getDb(), locals.user!.id, parseId(params.groupId), options);
 			return { action: 'createLink' as const, newLinkId: id };
 		} catch (err) {
 			return failFrom(err, { action: 'createLink' });

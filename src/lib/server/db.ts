@@ -4,7 +4,12 @@ import { dirname } from 'node:path';
 
 export type DB = DatabaseSync;
 
-const SCHEMA = `
+/**
+ * Version 1: the schema as it was before migrations were introduced. Uses IF NOT EXISTS so
+ * databases created before versioning (user_version = 0) adopt it without changes.
+ * Never edit this; add a migration below instead.
+ */
+const BASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY,
 	email TEXT NOT NULL UNIQUE COLLATE NOCASE, -- private: only ever shown to its owner
@@ -108,8 +113,63 @@ export function openDb(path: string): DB {
 	if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
 	for (const [name, value] of PRAGMAS) db.exec(`PRAGMA ${name} = ${value};`);
-	db.exec(SCHEMA);
+	migrate(db);
 	return db;
+}
+
+/**
+ * Schema migrations, in order. Migration i brings the database to version i + 1
+ * (tracked in `PRAGMA user_version`). Append new ones; never edit or reorder old ones.
+ */
+export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
+	// 1: baseline
+	(db) => db.exec(BASE_SCHEMA),
+
+	// 2: invite links get optional expiry (NULL = never) and an optional use limit;
+	//    @mentions are recorded so the mentioned user can be notified.
+	(db) =>
+		db.exec(`
+			CREATE TABLE invite_links_v2 (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				token TEXT NOT NULL UNIQUE,
+				group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+				created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+				expires_at INTEGER,          -- NULL = never expires
+				max_uses INTEGER,            -- NULL = unlimited
+				revoked_at INTEGER,
+				uses INTEGER NOT NULL DEFAULT 0
+			);
+			INSERT INTO invite_links_v2 (id, token, group_id, created_by, created_at, expires_at, revoked_at, uses)
+				SELECT id, token, group_id, created_by, created_at, expires_at, revoked_at, uses FROM invite_links;
+			DROP TABLE invite_links;
+			ALTER TABLE invite_links_v2 RENAME TO invite_links;
+			CREATE INDEX invite_links_by_group ON invite_links (group_id);
+
+			CREATE TABLE mentions (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+				user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				UNIQUE (message_id, user_id)
+			);
+			CREATE INDEX mentions_by_user ON mentions (user_id, id);
+		`)
+];
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+/** Apply any migrations the database hasn't had yet, each in its own transaction. */
+export function migrate(db: DB): void {
+	const { user_version: current } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+	if (current > SCHEMA_VERSION) {
+		throw new Error(`Database schema v${current} is newer than this app (v${SCHEMA_VERSION}).`);
+	}
+	for (let version = current; version < SCHEMA_VERSION; version++) {
+		transaction(db, () => {
+			MIGRATIONS[version](db);
+			db.exec(`PRAGMA user_version = ${version + 1}`);
+		});
+	}
 }
 
 /** Run `fn` inside a transaction, rolling back if it throws. */
