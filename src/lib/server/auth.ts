@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { argon2Sync, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DB } from './db';
 import { ChatError, type Account, type PublicUser } from './types';
 
@@ -49,19 +49,73 @@ export function validateDisplayName(name: string): string {
 }
 
 // ---- passwords ------------------------------------------------------------
+//
+// New hashes use Argon2id (Node's built-in crypto.argon2Sync) with OWASP's recommended
+// parameters, in the standard PHC string format so the parameters travel with the hash.
+// Hashes from before the switch (scrypt, "saltHex:hashHex") still verify, and are upgraded
+// to Argon2id the next time that user logs in (see `authenticate`).
 
-export function hashPassword(password: string): string {
-	const salt = randomBytes(16);
-	const hash = scryptSync(password, salt, 64);
-	return `${salt.toString('hex')}:${hash.toString('hex')}`;
+/** OWASP Password Storage Cheat Sheet: Argon2id, m=19 MiB, t=2, p=1. */
+export const ARGON2_PARAMS = { memory: 19456, passes: 2, parallelism: 1, tagLength: 32, saltLength: 16 };
+
+interface Argon2Cost {
+	memory: number;
+	passes: number;
+	parallelism: number;
+	tagLength: number;
 }
 
+const toB64 = (buf: Buffer) => buf.toString('base64').replace(/=+$/, '');
+const fromB64 = (s: string) => Buffer.from(s, 'base64');
+
+function argon2id(password: string, salt: Buffer, cost: Argon2Cost): Buffer {
+	return argon2Sync('argon2id', { message: password, nonce: salt, ...cost });
+}
+
+export function hashPassword(password: string): string {
+	const { memory, passes, parallelism, tagLength, saltLength } = ARGON2_PARAMS;
+	const salt = randomBytes(saltLength);
+	const hash = argon2id(password, salt, { memory, passes, parallelism, tagLength });
+	return `$argon2id$v=19$m=${memory},t=${passes},p=${parallelism}$${toB64(salt)}$${toB64(hash)}`;
+}
+
+const PHC_RE = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+const LEGACY_SCRYPT_RE = /^[0-9a-f]+:[0-9a-f]+$/;
+
 export function verifyPassword(password: string, stored: string): boolean {
-	const [saltHex, hashHex] = stored.split(':');
-	if (!saltHex || !hashHex) return false;
-	const expected = Buffer.from(hashHex, 'hex');
-	const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
-	return timingSafeEqual(actual, expected);
+	const phc = PHC_RE.exec(stored);
+	if (phc) {
+		const [, m, t, p, salt, hash] = phc;
+		const expected = fromB64(hash);
+		const actual = argon2id(password, fromB64(salt), {
+			memory: Number(m),
+			passes: Number(t),
+			parallelism: Number(p),
+			tagLength: expected.length
+		});
+		return timingSafeEqual(actual, expected);
+	}
+	if (LEGACY_SCRYPT_RE.test(stored)) {
+		const [saltHex, hashHex] = stored.split(':');
+		const expected = Buffer.from(hashHex, 'hex');
+		const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
+		return timingSafeEqual(actual, expected);
+	}
+	return false;
+}
+
+/** True if a stored hash isn't Argon2id with the current parameters, so it should be replaced. */
+export function needsRehash(stored: string): boolean {
+	const phc = PHC_RE.exec(stored);
+	if (!phc) return true;
+	const [, m, t, p, salt, hash] = phc;
+	return (
+		Number(m) !== ARGON2_PARAMS.memory ||
+		Number(t) !== ARGON2_PARAMS.passes ||
+		Number(p) !== ARGON2_PARAMS.parallelism ||
+		fromB64(salt).length !== ARGON2_PARAMS.saltLength ||
+		fromB64(hash).length !== ARGON2_PARAMS.tagLength
+	);
 }
 
 // ---- accounts -------------------------------------------------------------
@@ -109,6 +163,10 @@ export function authenticate(db: DB, email: string, password: string): Account |
 		.prepare('SELECT id, email, handle, display_name, password_hash FROM users WHERE email = ?')
 		.get(normalizeEmail(email)) as (AccountRow & { password_hash: string }) | undefined;
 	if (!row || !verifyPassword(password, row.password_hash)) return null;
+	// The password is known-good here, so this is the one chance to upgrade an old hash.
+	if (needsRehash(row.password_hash)) {
+		db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), row.id);
+	}
 	return toAccount(row);
 }
 

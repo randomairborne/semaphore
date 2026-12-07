@@ -1,5 +1,7 @@
+import { argon2Sync, randomBytes, scryptSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+	ARGON2_PARAMS,
 	SESSION_TTL_MS,
 	authenticate,
 	createSession,
@@ -7,6 +9,7 @@ import {
 	findPublicUserByHandle,
 	findPublicUserById,
 	hashPassword,
+	needsRehash,
 	normalizeHandle,
 	registerUser,
 	updateProfile,
@@ -58,17 +61,82 @@ describe('validation', () => {
 	});
 });
 
+const b64 = (buf: Buffer) => buf.toString('base64').replace(/=+$/, '');
+const legacyScrypt = (password: string) => {
+	const salt = randomBytes(16);
+	return `${salt.toString('hex')}:${scryptSync(password, salt, 64).toString('hex')}`;
+};
+
 describe('password hashing', () => {
+	it('uses Argon2id with OWASP parameters, in PHC format', () => {
+		expect(hashPassword('correct horse')).toMatch(
+			/^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/
+		);
+		expect(ARGON2_PARAMS).toMatchObject({ memory: 19456, passes: 2, parallelism: 1 });
+	});
 	it('verifies the correct password only', () => {
 		const stored = hashPassword('correct horse');
 		expect(verifyPassword('correct horse', stored)).toBe(true);
 		expect(verifyPassword('wrong horse', stored)).toBe(false);
+		expect(verifyPassword('', stored)).toBe(false);
 	});
-	it('salts hashes so equal passwords differ', () => {
-		expect(hashPassword('same')).not.toBe(hashPassword('same'));
+	it('salts every hash, so equal passwords hash differently', () => {
+		const a = hashPassword('same');
+		const b = hashPassword('same');
+		expect(a).not.toBe(b);
+		expect(a.split('$')[4]).not.toBe(b.split('$')[4]); // the salt segment
 	});
-	it('rejects malformed stored hashes', () => {
-		expect(verifyPassword('x', 'garbage')).toBe(false);
+	it('verifies using the parameters stored in the hash, not the current defaults', () => {
+		const salt = randomBytes(16);
+		const hash = argon2Sync('argon2id', {
+			message: 'pw',
+			nonce: salt,
+			memory: 8192,
+			passes: 1,
+			parallelism: 1,
+			tagLength: 32
+		});
+		const stored = `$argon2id$v=19$m=8192,t=1,p=1$${b64(salt)}$${b64(hash)}`;
+		expect(verifyPassword('pw', stored)).toBe(true);
+		expect(needsRehash(stored)).toBe(true);
+	});
+	it('still verifies legacy scrypt hashes', () => {
+		const legacy = legacyScrypt('old password');
+		expect(verifyPassword('old password', legacy)).toBe(true);
+		expect(verifyPassword('wrong', legacy)).toBe(false);
+	});
+	it.each(['garbage', '', '$argon2i$v=19$m=1,t=1,p=1$aaaa$bbbb', 'zz:yy', '$argon2id$v=19$m=x'])(
+		'rejects malformed stored hash %j',
+		(bad) => expect(verifyPassword('x', bad)).toBe(false)
+	);
+	it('flags anything but current Argon2id for rehashing', () => {
+		expect(needsRehash(hashPassword('x'))).toBe(false);
+		expect(needsRehash(legacyScrypt('x'))).toBe(true);
+	});
+});
+
+describe('upgrading legacy hashes on login', () => {
+	it('replaces a scrypt hash with Argon2id after a successful login only', () => {
+		const db = testDb();
+		const user = registerUser(db, input);
+		const legacy = legacyScrypt(input.password);
+		db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(legacy, user.id);
+		const stored = () =>
+			(db.prepare('SELECT password_hash AS h FROM users WHERE id = ?').get(user.id) as { h: string }).h;
+
+		expect(authenticate(db, input.email, 'wrong-password')).toBeNull();
+		expect(stored()).toBe(legacy); // a failed login changes nothing
+
+		expect(authenticate(db, input.email, input.password)).toEqual(user);
+		expect(stored()).toMatch(/^\$argon2id\$/);
+		expect(authenticate(db, input.email, input.password)).toEqual(user); // the new hash works
+	});
+	it('leaves current hashes alone', () => {
+		const db = testDb();
+		const user = registerUser(db, input);
+		const before = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
+		authenticate(db, input.email, input.password);
+		expect(db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id)).toEqual(before);
 	});
 });
 
