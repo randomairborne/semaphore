@@ -69,7 +69,7 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .page-head h1 { margin: 0; }
 
 /* Narrow-screen controls (drawers, short labels): hidden on wide screens, shown in the block below. */
-.drawer-toggle, .drawer-scrim, .members-close, .label-short { display: none; }
+.drawer-toggle, .drawer-scrim, .members-close, .label-short, .dm-tab { display: none; }
 .drawer-toggle { align-items: center; gap: 0.35rem; flex-shrink: 0; }
 
 /* sidebar + main split, used by groups (channels) and DMs (conversations) */
@@ -271,7 +271,7 @@ code, pre, kbd { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; 
 	.sidebar-form input, .sidebar-footer input, .link-list input { font-size: max(16px, 1em); }
 
 	/* top bar: logo only, short labels */
-	.topbar { gap: 0.5rem; }
+	.topbar { gap: 0.5rem; min-height: calc(3rem + env(safe-area-inset-top)); }
 	.brand { padding-right: 0; margin-right: 0; border-right: 0; }
 	.brand > span { display: none; }
 	.topbar-right { gap: 0.4rem; min-width: 0; }
@@ -294,6 +294,12 @@ code, pre, kbd { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; 
 	.tabs { flex: 1; height: 100%; align-items: stretch; scrollbar-width: none; overscroll-behavior-x: contain; }
 	.tab-strip .tab { display: flex; align-items: center; padding: 0 0.9rem; border-bottom: 0; border-top: 3px solid transparent; }
 	.tab-strip .tab.active { border-top-color: var(--accent); }
+	/* DMs: the first "server", pinned at the left (outside the scrolling group list), as an @ icon */
+	.topbar-right .dm-link { display: none; }
+	.tab-strip .dm-tab { display: flex; position: relative; flex-shrink: 0; padding: 0 0.75rem 0 0.35rem; margin-right: 0.25rem; border-right: 1px solid #343a4d; }
+	.dm-icon { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 10px; background: #343a4d; color: white; font-size: 1.15rem; font-weight: 700; line-height: 1; }
+	.dm-tab.active .dm-icon { background: var(--accent); }
+	.dm-tab .badge { position: absolute; top: 0.3rem; right: 0.35rem; margin: 0; }
 	.add-group { width: 2.25rem; height: 2.25rem; }
 	/* While typing, give the keyboard the bar's space (the home indicator still needs its inset). */
 	.app:has(.composer textarea:focus) { padding-bottom: env(safe-area-inset-bottom); }

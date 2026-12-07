@@ -66,6 +66,19 @@
 				>{#if data.organization}<span class="brand-org" title={runBy(data.organization)}>{data.organization}</span>{/if}</a
 			>
 			<div class="tab-strip">
+			<!-- Phones only: DMs as the first "server" in the bottom bar, pinned while the groups scroll.
+			     (Wide screens use the Direct messages link on the right instead.) -->
+			<a
+				href="/dm"
+				class="tab dm-tab"
+				class:active={isActive('/dm')}
+				aria-current={isActive('/dm') ? 'page' : undefined}
+				aria-label={data.pendingInvites > 0 ? `Direct messages, ${data.pendingInvites} pending invites` : 'Direct messages'}
+				title="Direct messages"
+			>
+				<span class="dm-icon" aria-hidden="true">@</span>
+				{#if data.pendingInvites > 0}<span class="badge" aria-hidden="true">{data.pendingInvites}</span>{/if}
+			</a>
 			<GroupTabs groups={data.groups} />
 			<button class="add-group" commandfor="new-group-dialog" command="show-modal" title="Create a group" aria-label="Create a group">
 				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
@@ -79,8 +92,8 @@
 						<span class="collapse-label">Enable notifications</span>
 					</button>
 				{/if}
-				<a href="/dm" class="tab" class:active={isActive('/dm')}>
-					<span class="label-long">Direct messages</span><span class="label-short">DMs</span>
+				<a href="/dm" class="tab dm-link" class:active={isActive('/dm')}>
+					Direct messages
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
 				</a>
 				<a href="/settings" class="who" class:active={isActive('/settings')} title="Profile settings">
