@@ -1,4 +1,8 @@
 <script lang="ts">
+	// Self-hosted via Fontsource: the font files are bundled into the build, never fetched from a CDN.
+	import '@fontsource/atkinson-hyperlegible/400.css';
+	import '@fontsource/atkinson-hyperlegible/400-italic.css';
+	import '@fontsource/atkinson-hyperlegible/700.css';
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
