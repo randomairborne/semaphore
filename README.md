@@ -1,0 +1,39 @@
+# Chat app
+
+A small SvelteKit 3 chat app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
+
+- Users register and log in with **email + password**. Passwords are hashed with scrypt, and sessions use httpOnly cookies.
+- Any user can create a **group**. Each new group gets a `#general` channel, and members can add more **channels**.
+- Any group member can **invite** another user by email. The invite arrives as a **direct message** that the invitee can accept or decline.
+- New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
+
+## Commands
+
+```sh
+npm install
+npm run dev        # dev server
+npm test           # unit tests (vitest, in-memory SQLite)
+npm run check      # svelte-check / TypeScript
+npm run build && ORIGIN=http://localhost:3000 npm start
+```
+
+`DATABASE_PATH` (declared in `src/env.ts`) sets where the database lives. It defaults to `data/chat.db`.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/lib/server/db.ts` | Schema and connection (`openDb(':memory:')` in tests) |
+| `src/lib/server/auth.ts` | Users, password hashing, sessions |
+| `src/lib/server/chat.ts` | Groups, channels, messages, DMs, invites, plus permission checks |
+| `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
+| `src/hooks.server.ts` | Session lookup and the auth guard |
+| `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
+
+Domain logic lives in plain functions that take a `db`. Routes stay thin, and the rules can be unit-tested without a server.
+
+## SvelteKit 3 notes
+
+- Config is passed to `sveltekit({...})` in `vite.config.ts`. There is no `svelte.config.js`.
+- `$lib` became `#lib`, mapped through `imports` in `package.json`. Imports need explicit `.ts` extensions.
+- Env vars are declared in `src/env.ts` and read from `$app/env/private`. `$app/environment` is now `$app/env`.
