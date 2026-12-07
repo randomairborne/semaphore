@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
-import { failFrom, formString, orError, parseId, requireUser, safeRedirectPath } from './http';
+import { failFrom, formString, isSameOrigin, orError, parseId, requireUser, safeRedirectPath } from './http';
 import { ChatError } from './types';
 
 function catchErr(fn: () => unknown): unknown {
@@ -64,6 +64,19 @@ describe('safeRedirectPath', () => {
 		'falls back for %j',
 		(target) => expect(safeRedirectPath(target, prefix, '/x')).toBe('/x')
 	);
+});
+
+describe('isSameOrigin', () => {
+	const app = 'https://chat.example.com';
+	it('accepts requests from the app itself', () => expect(isSameOrigin(app, app)).toBe(true));
+	it.each([
+		['another site', 'https://evil.example'],
+		['a lookalike', 'https://chat.example.com.evil.example'],
+		['plain http', 'http://chat.example.com'],
+		['another port', 'https://chat.example.com:8443'],
+		['"null" (sandboxed pages)', 'null'],
+		['no header at all', null]
+	])('refuses %s', (_, origin) => expect(isSameOrigin(origin, app)).toBe(false));
 });
 
 describe('requireUser', () => {

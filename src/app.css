@@ -52,6 +52,10 @@ button.icon:hover { color: var(--error); }
 .tab { color: var(--topbar-fg); padding: 0.8rem 1rem; white-space: nowrap; border-bottom: 3px solid transparent; }
 .tab:hover { color: white; }
 .tab.active { color: white; border-bottom-color: var(--accent); }
+/* reordering group tabs: the dragged tab fades, and an amber bar marks where it will land */
+.tab.dragging { opacity: 0.4; }
+.tab.drop-before { box-shadow: inset 3px 0 0 var(--signal); }
+.tab.drop-after { box-shadow: inset -3px 0 0 var(--signal); }
 .workspace { min-height: 0; display: flex; flex-direction: column; }
 
 /* sidebar + main split, used by groups (channels) and DMs (conversations) */

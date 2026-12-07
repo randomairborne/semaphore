@@ -194,7 +194,11 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 			ALTER TABLE attachments_v4 RENAME TO attachments;
 			CREATE INDEX attachments_by_message ON attachments (message_id);
 			CREATE INDEX attachments_by_direct_message ON attachments (direct_message_id);
-		`)
+		`),
+
+	// 5: each member's own order for their group tabs. NULL = not arranged yet; those come
+	//    after arranged groups, alphabetically.
+	(db) => db.exec('ALTER TABLE group_members ADD COLUMN position INTEGER;')
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

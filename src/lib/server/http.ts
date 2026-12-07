@@ -39,6 +39,15 @@ export function safeRedirectPath(target: string, prefix: string, fallback: strin
 	return target === prefix || target.startsWith(`${prefix}/`) ? target : fallback;
 }
 
+/**
+ * True if a state-changing request comes from Semaphore's own pages. SvelteKit checks this
+ * for form submissions only, so JSON endpoints must check it themselves. Browsers always
+ * send Origin on cross-site requests and on same-site non-GET fetches; a missing one fails.
+ */
+export function isSameOrigin(originHeader: string | null, appOrigin: string): boolean {
+	return originHeader !== null && originHeader === appOrigin;
+}
+
 /** For actions on pages guests can also see: the logged-in account, or a redirect to /login. */
 export function requireUser(user: Account | null): Account {
 	if (!user) redirect(303, '/login');

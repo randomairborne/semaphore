@@ -6,7 +6,7 @@ Semaphore is self-hosted team chat, meant to run on your own servers. There is n
 - **Login rate limiting.** After repeated failures, an email address is locked out (5 failures by default), and so is a client IP (30 by default). The first lockout lasts 1 minute and doubles with each further failure, up to 15 minutes. While locked out, even the correct password is refused. Unknown emails are counted and answered exactly like wrong passwords, so the limiter doesn't reveal which accounts exist. Limits are set under `[login]` in `config.toml`.
 - Everyone picks a unique **@handle**, which they can change under Settings. Handles are how people find each other: invites and new DMs work by handle only.
 - **Emails are private.** Only the account owner ever sees their own email. Functions that describe other users return `PublicUser` (`id`, `handle`, `displayName`), which has no email field. `src/lib/server/privacy.test.ts` checks this.
-- Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
+- Any user can create a **group**, which appears as a tab across the top. Each person can **reorder their own tabs** by dragging them, or with Alt+←/→ on a focused tab. The order is saved to their account (`group_members.position`), so it follows them across devices and doesn't affect anyone else. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
 - The group's creator can add and delete **channels** (a group always keeps at least one) and delete the whole group.
 - Any group member can **invite** another user by handle. The invite arrives as a **direct message** that the invitee can accept or decline.
 - Any member can create a shareable **invite link** (`/invite/<token>`). The creator picks an expiry (30 minutes to 30 days, or never) and a use limit (1 to 100, or unlimited). The defaults are 7 days and unlimited. A link can be revoked by its creator or the group creator. A visitor without an account is asked to sign up and lands in the group afterwards. A logged-in visitor is joined automatically.
@@ -130,6 +130,7 @@ docker run -d --name semaphore -p 3000:3000 \
 | `src/lib/server/multipart.ts` | Streams uploaded files from a request straight to disk |
 | `src/lib/server/uploads.ts`, `src/lib/files.ts` | Sniffing, serving and cleaning up uploaded files; shared size limits |
 | `src/lib/toasts.ts`, `src/lib/components/Toasts.svelte` | Popup error notifications |
+| `src/lib/components/GroupTabs.svelte`, `src/lib/reorder.ts`, `src/routes/api/group-order/+server.ts` | Reorderable group tabs and saving their order |
 | `src/routes/files/[id]/+server.ts` | Serves an attachment to members of its group |
 | `src/lib/server/login.ts`, `src/lib/server/rate-limit.ts` | Login attempts and their per-email / per-IP rate limits |
 | `src/lib/server/backup.ts`, `scripts/backup.ts` | Scheduled and on-demand SQLite backups |

@@ -111,14 +111,37 @@ export function createGroup(db: DB, ownerId: number, name: string): Group {
 	});
 }
 
+/**
+ * The user's groups in their own tab order. Groups they haven't arranged (e.g. ones joined
+ * since) come after the arranged ones, alphabetically.
+ */
 export function listGroupsForUser(db: DB, userId: number): Group[] {
 	return db
 		.prepare(
 			`SELECT g.id, g.name, g.owner_id AS ownerId FROM groups g
 			 JOIN group_members m ON m.group_id = g.id
-			 WHERE m.user_id = ? ORDER BY g.name COLLATE NOCASE`
+			 WHERE m.user_id = ?
+			 ORDER BY m.position IS NULL, m.position, g.name COLLATE NOCASE`
 		)
 		.all(userId) as unknown as Group[];
+}
+
+/**
+ * Save the order of the user's group tabs. `groupIds` must list exactly the groups they
+ * belong to, each once; this only ever changes their own order, never anyone else's.
+ */
+export function reorderGroups(db: DB, userId: number, groupIds: number[]): Group[] {
+	const current = listGroupsForUser(db, userId).map((g) => g.id);
+	const valid =
+		groupIds.length === current.length &&
+		new Set(groupIds).size === groupIds.length &&
+		groupIds.every((id) => current.includes(id));
+	if (!valid) throw new ChatError(400, 'That order does not match your groups. Reload and try again.');
+	transaction(db, () => {
+		const update = db.prepare('UPDATE group_members SET position = ? WHERE group_id = ? AND user_id = ?');
+		groupIds.forEach((groupId, position) => update.run(position, groupId, userId));
+	});
+	return listGroupsForUser(db, userId);
 }
 
 /** Returns the group if `userId` is a member. Non-members get a 404 so group existence isn't leaked. */
