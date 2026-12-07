@@ -10,7 +10,11 @@
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
 	import { onRealtime } from '#lib/realtime-client.ts';
-	import { isChannelMessageFor, isChannelPinFor, mergeById } from '#lib/realtime-events.ts';
+	import { isChannelDisappearFor, isChannelMessageFor, isChannelPinFor, mergeById } from '#lib/realtime-events.ts';
+	import { expiryClock } from '#lib/expiry-clock.svelte.ts';
+	import { isExpired } from '#lib/disappearing.ts';
+	import DisappearSetting from '#lib/components/DisappearSetting.svelte';
+	import TimerIcon from '#lib/components/TimerIcon.svelte';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import { pinPreview } from '#lib/pins.ts';
 	import { showInfo } from '#lib/toasts.svelte.ts';
@@ -26,7 +30,12 @@
 
 	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
 	let live = $state<PageProps['data']['messages']>([]);
-	const messages = $derived(mergeById(data.messages, live));
+	const allMessages = $derived(mergeById(data.messages, live));
+	// Disappearing messages drop out of the list the moment they expire.
+	const clock = expiryClock(() => (pin ? [...allMessages, pin.message] : allMessages));
+	const messages = $derived(clock.visible(allMessages));
+	// How long new messages here last; follows the loaded data, overridden by live changes.
+	let disappearAfter = $derived(data.channel.disappearAfter);
 	// The channel's pinned message (shown in a yellow bar above the composer). It follows the loaded
 	// data (so switching channels shows that channel's pin), and a pin change pushed over the socket
 	// overrides it until the next load, so the bar updates for everyone without a reload.
@@ -38,6 +47,7 @@
 		return onRealtime((event) => {
 			if (isChannelMessageFor(event, groupId, channelId)) live = [...live, event.message];
 			if (isChannelPinFor(event, groupId, channelId)) pin = event.pin;
+			if (isChannelDisappearFor(event, groupId, channelId)) disappearAfter = event.disappearAfter;
 		});
 	});
 
@@ -77,6 +87,7 @@
 		<header class="chat-header">
 			<DrawerToggle name="channels" label="Channels" />
 			<h1># {data.channel.name}</h1>
+			<DisappearSetting value={disappearAfter} canEdit={data.isOwner} where="#{data.channel.name}" />
 			{#if data.isOwner && data.uploads.serverEnabled}
 				<!-- Channel setting for the group creator: allow or forbid file uploads here. -->
 				<form method="POST" action="?/setUploads" use:enhance class="channel-setting">
@@ -117,6 +128,9 @@
 						<div class="meta">
 							<strong {@attach personContextMenu(msg.author, data.user?.id, true)}>{msg.author.displayName}</strong>
 							<time>{formatTime(msg.createdAt)}</time>
+							{#if msg.expiresAt !== null}
+								<span class="expires" title="Disappears at {formatTime(msg.expiresAt)}" aria-label="Disappears at {formatTime(msg.expiresAt)}" role="img"><TimerIcon size={12} /></span>
+							{/if}
 							{#if isPinned}<span class="pinned-tag">Pinned</span>{/if}
 							{#if data.isOwner}
 								<!-- The group creator pins a message (replacing the current pin), or unpins it. -->
@@ -148,7 +162,7 @@
 			{/each}
 		</ol>
 
-		{#if pin}
+		{#if pin && !isExpired(pin.message, clock.now)}
 			{@const pinned = pin}
 			<!-- The pinned message, in a yellow bar that stays at the bottom of the chat above the composer. -->
 			<section class="pinned-bar" aria-label="Pinned message">
@@ -177,7 +191,7 @@
 				? `File uploads are turned off in #${data.channel.name}`
 				: null}
 		/>
-		{#if (form?.action === 'setUploads' || form?.action === 'pin' || form?.action === 'unpin') && form.error}<p class="error composer-error">{form.error}</p>{/if}
+		{#if (form?.action === 'setUploads' || form?.action === 'setDisappear' || form?.action === 'pin' || form?.action === 'unpin') && form.error}<p class="error composer-error">{form.error}</p>{/if}
 	</div>
 
 	<aside

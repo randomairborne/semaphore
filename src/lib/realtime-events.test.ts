@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	RECONNECT_MAX_MS,
+	isChannelDisappearFor,
 	isChannelMessageFor,
 	isChannelPinFor,
 	isDirectMessageWith,
+	isDmDisappearWith,
 	mergeById,
 	parseEvent,
 	realtimeUrl,
@@ -15,14 +17,14 @@ const channelEvent: RealtimeEvent = {
 	type: 'channel-message',
 	groupId: 1,
 	channelId: 2,
-	message: { id: 5, body: 'hi', createdAt: 0, author: { id: 1, displayName: 'A', avatar: null }, attachments: [] }
+	message: { id: 5, body: 'hi', createdAt: 0, author: { id: 1, displayName: 'A', avatar: null }, attachments: [], expiresAt: null }
 };
 const dmEvent: RealtimeEvent = {
 	type: 'direct-message',
 	senderId: 7,
 	recipientId: 8,
 	sender: { id: 7, handle: 'u7', displayName: 'User 7', avatar: null },
-	message: { id: 9, senderId: 7, body: 'yo', createdAt: 0, invite: null, attachments: [] }
+	message: { id: 9, senderId: 7, body: 'yo', createdAt: 0, invite: null, attachments: [], expiresAt: null }
 };
 
 describe('parseEvent', () => {
@@ -73,6 +75,24 @@ describe('event matching', () => {
 		expect(isChannelPinFor(pinEvent, 1, 2)).toBe(true);
 		expect(isChannelPinFor(pinEvent, 1, 3)).toBe(false);
 		expect(isChannelPinFor(channelEvent, 1, 2)).toBe(false);
+	});
+	it('matches a disappearing-messages change to its channel or conversation', () => {
+		const channelChange: RealtimeEvent = { type: 'channel-disappear', groupId: 1, channelId: 2, disappearAfter: 3600 };
+		const dmChange: RealtimeEvent = {
+			type: 'dm-disappear',
+			userIds: [7, 8],
+			by: { id: 7, handle: 'u7', displayName: 'User 7', avatar: null },
+			disappearAfter: null
+		};
+		expect(parseEvent(JSON.stringify(channelChange))).toEqual(channelChange);
+		expect(parseEvent(JSON.stringify(dmChange))).toEqual(dmChange);
+		expect(isChannelDisappearFor(channelChange, 1, 2)).toBe(true);
+		expect(isChannelDisappearFor(channelChange, 1, 3)).toBe(false);
+		expect(isChannelDisappearFor(channelEvent, 1, 2)).toBe(false);
+		expect(isDmDisappearWith(dmChange, 7)).toBe(true); // viewed by 8
+		expect(isDmDisappearWith(dmChange, 8)).toBe(true); // viewed by 7
+		expect(isDmDisappearWith(dmChange, 9)).toBe(false);
+		expect(isDmDisappearWith(dmEvent, 7)).toBe(false);
 	});
 	it('matches a DM to the conversation with either participant', () => {
 		expect(isDirectMessageWith(dmEvent, 7)).toBe(true); // viewed by 8

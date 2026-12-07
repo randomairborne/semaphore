@@ -23,9 +23,21 @@ export type RealtimeEvent =
 	/** Someone paged the receiving user: they're needed (shown as a full-screen alert). */
 	| { type: 'page'; from: PublicUser; at: number }
 	/** A channel's pin changed (set or cleared); null means it was cleared. */
-	| { type: 'channel-pin'; groupId: number; channelId: number; pin: ChannelPin | null };
+	| { type: 'channel-pin'; groupId: number; channelId: number; pin: ChannelPin | null }
+	/** How long new messages in a channel last changed (null = kept): sent to the group. */
+	| { type: 'channel-disappear'; groupId: number; channelId: number; disappearAfter: number | null }
+	/** How long new messages in a DM conversation last changed: sent to both people. */
+	| { type: 'dm-disappear'; userIds: [number, number]; by: PublicUser; disappearAfter: number | null };
 
-const TYPES = new Set<string>(['channel-message', 'direct-message', 'mention', 'page', 'channel-pin']);
+const TYPES = new Set<string>([
+	'channel-message',
+	'direct-message',
+	'mention',
+	'page',
+	'channel-pin',
+	'channel-disappear',
+	'dm-disappear'
+]);
 
 /** Decode one socket frame; anything that isn't a known event is ignored (null). */
 export function parseEvent(data: unknown): RealtimeEvent | null {
@@ -82,6 +94,26 @@ export function isChannelPinFor(
 	channelId: number
 ): event is Extract<RealtimeEvent, { type: 'channel-pin' }> {
 	return event.type === 'channel-pin' && event.groupId === groupId && event.channelId === channelId;
+}
+
+/** True if the event changes how long messages last in this channel. */
+export function isChannelDisappearFor(
+	event: RealtimeEvent,
+	groupId: number,
+	channelId: number
+): event is Extract<RealtimeEvent, { type: 'channel-disappear' }> {
+	return event.type === 'channel-disappear' && event.groupId === groupId && event.channelId === channelId;
+}
+
+/**
+ * True if the event changes how long messages last in the conversation with `otherId`. (It's
+ * only sent to the two people in it, so the other end is enough to identify it.)
+ */
+export function isDmDisappearWith(
+	event: RealtimeEvent,
+	otherId: number
+): event is Extract<RealtimeEvent, { type: 'dm-disappear' }> {
+	return event.type === 'dm-disappear' && event.userIds.includes(otherId);
 }
 
 /**

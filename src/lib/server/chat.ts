@@ -1,4 +1,5 @@
-import { transaction, type DB } from './db';
+import { notExpired, transaction, type DB } from './db';
+import { expiryFor } from '../disappearing';
 import { findPublicUserByHandle, findPublicUserById, normalizeHandle } from './auth';
 import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
@@ -20,6 +21,8 @@ export interface Channel {
 	name: string;
 	/** Whether members may attach files here (set by the group creator). */
 	uploadsEnabled: boolean;
+	/** Seconds after which new messages here disappear (set by the group creator); null = kept. */
+	disappearAfter: number | null;
 }
 export interface Attachment {
 	id: number;
@@ -36,6 +39,8 @@ export interface Message {
 	createdAt: number;
 	author: { id: number; displayName: string; avatar: string | null };
 	attachments: Attachment[];
+	/** When it disappears (ms), or null if it's kept. */
+	expiresAt: number | null;
 }
 export interface Member extends PublicUser {
 	role: 'owner' | 'member';
@@ -48,6 +53,8 @@ export interface DirectMessage {
 	createdAt: number;
 	invite: { id: number; groupId: number; groupName: string; status: InviteStatus } | null;
 	attachments: Attachment[];
+	/** When it disappears (ms), or null if it's kept. */
+	expiresAt: number | null;
 }
 export interface Conversation {
 	user: PublicUser;
@@ -252,13 +259,14 @@ export function leaveGroup(db: DB, userId: number, groupId: number, now = Date.n
 
 // ---- channels & messages --------------------------------------------------
 
-const CHANNEL_COLUMNS = 'id, group_id, name, uploads_enabled';
-type ChannelRow = { id: number; group_id: number; name: string; uploads_enabled: number };
+const CHANNEL_COLUMNS = 'id, group_id, name, uploads_enabled, disappear_after';
+type ChannelRow = { id: number; group_id: number; name: string; uploads_enabled: number; disappear_after: number | null };
 const toChannel = (r: ChannelRow): Channel => ({
 	id: r.id,
 	groupId: r.group_id,
 	name: r.name,
-	uploadsEnabled: r.uploads_enabled === 1
+	uploadsEnabled: r.uploads_enabled === 1,
+	disappearAfter: r.disappear_after
 });
 
 export function listChannels(db: DB, groupId: number, userId: number): Channel[] {
@@ -289,7 +297,7 @@ export function createChannel(db: DB, userId: number, groupId: number, name: str
 		db.prepare('INSERT INTO channels (group_id, name) VALUES (?, ?)').run(groupId, channelName)
 			.lastInsertRowid
 	);
-	return { id, groupId, name: channelName, uploadsEnabled: true };
+	return { id, groupId, name: channelName, uploadsEnabled: true, disappearAfter: null };
 }
 
 /** Owner-only: allow or forbid file uploads in a channel. Files already posted stay. */
@@ -372,6 +380,7 @@ interface MessageRow {
 	user_id: number;
 	display_name: string;
 	avatar_name: string | null;
+	expires_at: number | null;
 }
 
 /** Most recent `limit` messages in chronological order. */
@@ -386,9 +395,9 @@ export function listMessages(
 	const rows = db
 		.prepare(
 			`SELECT * FROM (
-				SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name, u.avatar_name
+				SELECT msg.id, msg.body, msg.created_at, msg.expires_at, u.id AS user_id, u.display_name, u.avatar_name
 				FROM messages msg JOIN users u ON u.id = msg.user_id
-				WHERE msg.channel_id = ? ORDER BY msg.id DESC LIMIT ?
+				WHERE msg.channel_id = ? AND ${notExpired('msg')} ORDER BY msg.id DESC LIMIT ?
 			) ORDER BY id ASC`
 		)
 		.all(channelId, limit) as unknown as MessageRow[];
@@ -406,7 +415,8 @@ function toMessages(db: DB, rows: MessageRow[]): Message[] {
 		body: r.body,
 		createdAt: r.created_at,
 		author: { id: r.user_id, displayName: r.display_name, avatar: r.avatar_name },
-		attachments: attachments.get(r.id) ?? []
+		attachments: attachments.get(r.id) ?? [],
+		expiresAt: r.expires_at
 	}));
 }
 
@@ -420,7 +430,7 @@ export function getChannelMessage(
 ): { groupId: number; channelId: number; message: Message } {
 	const row = db
 		.prepare(
-			`SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name, u.avatar_name,
+			`SELECT msg.id, msg.body, msg.created_at, msg.expires_at, u.id AS user_id, u.display_name, u.avatar_name,
 			        c.id AS channel_id, c.group_id
 			 FROM messages msg JOIN users u ON u.id = msg.user_id JOIN channels c ON c.id = msg.channel_id
 			 WHERE msg.id = ?`
@@ -509,12 +519,15 @@ export function postMessage(
 	}
 	checkFileCount(files);
 	const text = validateMessageBody(body, files.length > 0);
+	const now = Date.now();
 	return transaction(db, () => {
 		const messageId = Number(
-			db.prepare('INSERT INTO messages (channel_id, user_id, body) VALUES (?, ?, ?)').run(
+			db.prepare('INSERT INTO messages (channel_id, user_id, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(
 				channelId,
 				userId,
-				text
+				text,
+				now,
+				expiryFor(now, channel.disappearAfter)
 			).lastInsertRowid
 		);
 		insertAttachments(db, 'message_id', messageId, files);
@@ -541,6 +554,7 @@ export function getAttachmentForUser(
 			 LEFT JOIN channels c ON c.id = m.channel_id
 			 LEFT JOIN direct_messages dm ON dm.id = a.direct_message_id
 			 WHERE a.id = ?
+			   AND (m.id IS NULL OR ${notExpired('m')}) AND (dm.id IS NULL OR ${notExpired('dm')})
 			   AND (
 			     EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = ?)
 			     OR ? IN (dm.sender_id, dm.recipient_id)
@@ -572,6 +586,17 @@ function requireOtherUser(db: DB, selfId: number, otherId: number): PublicUser {
 	return other;
 }
 
+/**
+ * Seconds after which new messages between these two disappear (either may set it; see
+ * server/disappearing.ts), or null if they're kept. The pair is stored lowest id first.
+ */
+export function dmDisappearAfter(db: DB, a: number, b: number): number | null {
+	const row = db
+		.prepare('SELECT disappear_after FROM dm_settings WHERE user_low = ? AND user_high = ?')
+		.get(Math.min(a, b), Math.max(a, b)) as { disappear_after: number | null } | undefined;
+	return row?.disappear_after ?? null;
+}
+
 /** Send a DM, optionally with files already stored by `receiveUpload`. */
 export function sendDirectMessage(
 	db: DB,
@@ -587,13 +612,13 @@ export function sendDirectMessage(
 	}
 	checkFileCount(files);
 	const text = validateMessageBody(body, files.length > 0);
+	const now = Date.now();
 	return transaction(db, () => {
 		const id = Number(
-			db.prepare('INSERT INTO direct_messages (sender_id, recipient_id, body) VALUES (?, ?, ?)').run(
-				senderId,
-				recipientId,
-				text
-			).lastInsertRowid
+			db.prepare(
+				'INSERT INTO direct_messages (sender_id, recipient_id, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+			).run(senderId, recipientId, text, now, expiryFor(now, dmDisappearAfter(db, senderId, recipientId)))
+				.lastInsertRowid
 		);
 		insertAttachments(db, 'direct_message_id', id, files);
 		return id;
@@ -609,7 +634,7 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 			        g.name AS invite_group
 			 FROM (
 				SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_id, MAX(id) AS last_id
-				FROM direct_messages WHERE sender_id = ? OR recipient_id = ?
+				FROM direct_messages d WHERE (sender_id = ? OR recipient_id = ?) AND ${notExpired('d')}
 				GROUP BY other_id
 			 ) c
 			 JOIN direct_messages last ON last.id = c.last_id
@@ -650,21 +675,22 @@ export function listDirectMessages(
 	userId: number,
 	otherId: number,
 	limit = 100
-): { other: PublicUser; messages: DirectMessage[] } {
+): { other: PublicUser; messages: DirectMessage[]; disappearAfter: number | null } {
 	const other = requireOtherUser(db, userId, otherId);
 	const rows = db
 		.prepare(
 			`SELECT * FROM (
 				SELECT ${DM_COLUMNS} ${DM_FROM}
-				WHERE (dm.sender_id = ? AND dm.recipient_id = ?) OR (dm.sender_id = ? AND dm.recipient_id = ?)
+				WHERE ((dm.sender_id = ? AND dm.recipient_id = ?) OR (dm.sender_id = ? AND dm.recipient_id = ?))
+				  AND ${notExpired('dm')}
 				ORDER BY dm.id DESC LIMIT ?
 			) ORDER BY id ASC`
 		)
 		.all(userId, otherId, otherId, userId, limit) as unknown as DirectMessageRow[];
-	return { other, messages: toDirectMessages(db, rows) };
+	return { other, messages: toDirectMessages(db, rows), disappearAfter: dmDisappearAfter(db, userId, otherId) };
 }
 
-const DM_COLUMNS = `dm.id, dm.sender_id, dm.recipient_id, dm.body, dm.created_at,
+const DM_COLUMNS = `dm.id, dm.sender_id, dm.recipient_id, dm.body, dm.created_at, dm.expires_at,
 	i.id AS invite_id, i.group_id, i.status, g.name AS group_name`;
 const DM_FROM = `FROM direct_messages dm
 	LEFT JOIN invites i ON i.id = dm.invite_id
@@ -676,6 +702,7 @@ interface DirectMessageRow {
 	recipient_id: number;
 	body: string;
 	created_at: number;
+	expires_at: number | null;
 	invite_id: number | null;
 	group_id: number | null;
 	status: InviteStatus | null;
@@ -697,7 +724,8 @@ function toDirectMessages(db: DB, rows: DirectMessageRow[]): DirectMessage[] {
 			r.invite_id !== null && r.group_id !== null
 				? { id: r.invite_id, groupId: r.group_id, groupName: r.group_name!, status: r.status! }
 				: null,
-		attachments: attachments.get(r.id) ?? []
+		attachments: attachments.get(r.id) ?? [],
+		expiresAt: r.expires_at
 	}));
 }
 

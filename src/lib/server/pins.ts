@@ -3,7 +3,7 @@
  * yellow highlight. Only the group creator may set or clear it. The pin is stored on the channel,
  * so deleting the channel (or its group), or deleting the pinned message, removes it by cascade.
  */
-import { transaction, type DB } from './db';
+import { notExpired, transaction, type DB } from './db';
 import { getChannelForMember, getChannelMessage, requireOwner, type Message } from './chat';
 import { ChatError } from './types';
 
@@ -32,8 +32,8 @@ export function getChannelPin(db: DB, channelId: number): ChannelPin | null {
 	const row = db
 		.prepare(
 			`SELECT p.message_id, p.pinned_by, p.pinned_at, u.display_name, u.avatar_name
-			 FROM channel_pins p JOIN users u ON u.id = p.pinned_by
-			 WHERE p.channel_id = ?`
+			 FROM channel_pins p JOIN users u ON u.id = p.pinned_by JOIN messages m ON m.id = p.message_id
+			 WHERE p.channel_id = ? AND ${notExpired('m')}`
 		)
 		.get(channelId) as PinRow | undefined;
 	if (!row) return null;

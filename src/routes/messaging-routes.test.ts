@@ -157,6 +157,40 @@ describe('channel page', () => {
 		expect((await okValue<{ pin: unknown }>(() => channelPage.load(event({ user: bob, params })))).pin).toBeNull();
 	});
 
+	it('setDisappear: the creator sets it, pushed live to the group; new messages expire', async () => {
+		const { alice, bob, carol, params, group, general } = setup();
+		const [toBob, toCarol] = [listenAs(bob.id), listenAs(carol.id)];
+		const result = await okValue(() =>
+			channelPage.actions.setDisappear(event({ user: alice, params, request: formRequest('/x?/setDisappear', { seconds: '86400' }) }))
+		);
+		expect(result).toEqual({ action: 'setDisappear' });
+		expect(toBob).toEqual([{ type: 'channel-disappear', groupId: group.id, channelId: general.id, disappearAfter: 86400 }]);
+		expect(toCarol).toEqual([]);
+		postMessage(getDb(), bob.id, group.id, general.id, 'brief');
+		const data = await okValue<{ channel: { disappearAfter: number | null }; messages: { expiresAt: number | null; createdAt: number }[] }>(
+			() => channelPage.load(event({ user: bob, params }))
+		);
+		expect(data.channel.disappearAfter).toBe(86400);
+		expect(data.messages[0].expiresAt).toBe(data.messages[0].createdAt + 86_400_000);
+
+		await okValue(() => channelPage.actions.setDisappear(event({ user: alice, params, request: formRequest('/x', { seconds: 'off' }) })));
+		expect(toBob.at(-1)).toMatchObject({ type: 'channel-disappear', disappearAfter: null });
+	});
+
+	it('setDisappear: members are refused, odd times are refused, and nothing is pushed', async () => {
+		const { alice, bob, params } = setup();
+		const toAlice = listenAs(alice.id);
+		const member = await outcome(() =>
+			channelPage.actions.setDisappear(event({ user: bob, params, request: formRequest('/x', { seconds: '3600' }) }))
+		);
+		expect(member).toMatchObject({ kind: 'fail', status: 403, data: { action: 'setDisappear' } });
+		const odd = await outcome(() =>
+			channelPage.actions.setDisappear(event({ user: alice, params, request: formRequest('/x', { seconds: '5' }) }))
+		);
+		expect(odd).toMatchObject({ kind: 'fail', status: 400, data: { action: 'setDisappear' } });
+		expect(toAlice).toEqual([]);
+	});
+
 	it('pin / unpin: members are refused, and nothing is pushed', async () => {
 		const { alice, bob, params, group, general } = setup();
 		const id = postMessage(getDb(), alice.id, group.id, general.id, 'mine');
@@ -419,6 +453,44 @@ describe('direct messages', () => {
 		);
 		expect(result).toMatchObject({ kind: 'fail', status: 403, data: { action: 'send' } });
 		expect(storedFiles()).toEqual([]);
+	});
+
+	it('setDisappear: either person sets it, pushed live to both; the page loads it; new DMs expire', async () => {
+		const { alice, bob, carol } = setup();
+		const params = { userId: String(alice.id) };
+		const [toAlice, toCarol, toBob] = [listenAs(alice.id), listenAs(carol.id), listenAs(bob.id)];
+		await okValue(() => dmPage.actions.setDisappear(event({ user: carol, params, request: formRequest('/x?/setDisappear', { seconds: '3600' }) })));
+		const pushed = { type: 'dm-disappear', userIds: [carol.id, alice.id], by: { id: carol.id, displayName: 'carol' }, disappearAfter: 3600 };
+		expect(toAlice).toMatchObject([pushed]);
+		expect(toCarol).toMatchObject([pushed]);
+		expect(toBob).toEqual([]);
+		expect(JSON.stringify(toAlice)).not.toMatch(/"email"/);
+
+		const back = { userId: String(carol.id) };
+		const data = await okValue<{ disappearAfter: number | null }>(() => dmPage.load(event({ user: alice, params: back })));
+		expect(data.disappearAfter).toBe(3600);
+		await okValue(() => dmPage.actions.send(event({ user: alice, params: back, request: formRequest('/x', { body: 'brief' }) })));
+		const sent = (await okValue<{ messages: { expiresAt: number | null; createdAt: number }[] }>(() =>
+			dmPage.load(event({ user: alice, params: back }))
+		)).messages.at(-1)!;
+		expect(sent.expiresAt).toBe(sent.createdAt + 3600_000);
+
+		await okValue(() => dmPage.actions.setDisappear(event({ user: alice, params: back, request: formRequest('/x?/setDisappear', { seconds: 'off' }) })));
+		expect(toCarol.at(-1)).toMatchObject({ type: 'dm-disappear', by: { id: alice.id }, disappearAfter: null });
+	});
+
+	it('setDisappear (DM): refuses a time that is not offered, and yourself; nothing is pushed', async () => {
+		const { alice, carol } = setup();
+		const toAlice = listenAs(alice.id);
+		const odd = await outcome(() =>
+			dmPage.actions.setDisappear(event({ user: carol, params: { userId: String(alice.id) }, request: formRequest('/x', { seconds: '1' }) }))
+		);
+		expect(odd).toMatchObject({ kind: 'fail', status: 400, data: { action: 'setDisappear' } });
+		const self = await outcome(() =>
+			dmPage.actions.setDisappear(event({ user: alice, params: { userId: String(alice.id) }, request: formRequest('/x', { seconds: '300' }) }))
+		);
+		expect(self).toMatchObject({ kind: 'fail', status: 400 });
+		expect(toAlice).toEqual([]);
 	});
 
 	it("send: can't message yourself", async () => {

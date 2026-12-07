@@ -105,10 +105,11 @@ SQLite, accessed with `node:sqlite` `DatabaseSync`. The connection tuning in `PR
 | `sessions` | id, user_id, expires_at | `id` = SHA-256 of the cookie token; 30-day expiry |
 | `groups` | id (AUTOINCREMENT), name, owner_id, created_at | The owner is the "group creator" |
 | `group_members` | group_id, user_id, role (`owner`/`member`), joined_at, position? | PK (group_id, user_id). `position` is that user's tab order (NULL = unarranged) |
-| `channels` | id (AUTOINCREMENT), group_id, name, created_at, uploads_enabled | Names are unique per group, slugified. A group always keeps ≥ 1 channel |
-| `messages` | id, channel_id, user_id, body, created_at | `body` may be `''` when the message has attachments |
+| `channels` | id (AUTOINCREMENT), group_id, name, created_at, uploads_enabled, disappear_after? | Names are unique per group, slugified. A group always keeps ≥ 1 channel. `disappear_after` in seconds, NULL = kept (§6.16) |
+| `messages` | id, channel_id, user_id, body, created_at, expires_at? | `body` may be `''` when the message has attachments. `expires_at` (ms) fixed when sent; NULL = kept |
 | `invites` | id (AUTOINCREMENT), group_id, inviter_id, invitee_id, status (`pending`/`accepted`/`declined`) | Delivered as a DM |
-| `direct_messages` | id, sender_id, recipient_id, body, invite_id?, created_at | `invite_id` set NULL if the invite's group is deleted |
+| `direct_messages` | id, sender_id, recipient_id, body, invite_id?, created_at, expires_at? | `invite_id` set NULL if the invite's group is deleted. `expires_at` as for `messages` |
+| `dm_settings` | user_low, user_high (PK pair, CHECK low < high), disappear_after? | One row per conversation that has had its disappearing setting changed (§6.16). Goes with either account |
 | `invite_links` | id, token (unique), group_id, created_by, created_at, expires_at?, max_uses?, revoked_at?, uses | NULL `expires_at` = never; NULL `max_uses` = unlimited |
 | `mentions` | id, message_id, user_id | Only for members of the message's group, never self |
 | `attachments` | id, message_id?, direct_message_id?, stored_name (unique), original_name, mime_type, size, created_at | CHECK: exactly one of message_id / direct_message_id. `mime_type` is sniffed, never the client's claim |
@@ -128,8 +129,9 @@ AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (gro
 | 6 | `users.avatar_name` and `avatar_type` (profile pictures), with a unique index on `avatar_name` |
 | 7 | `users.deleted_at` (deleted accounts) |
 | 8 | `channel_pins` (one pinned message per channel) |
+| 9 | Disappearing messages: `channels.disappear_after`, `dm_settings`, `expires_at` on `messages` and `direct_messages` (partial indexes) |
 
-Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 9.**
+Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 10.**
 
 ---
 
@@ -186,8 +188,8 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | `/settings` | Profile picture, handle and display name; notification permission; own email; download your data; delete your account. Actions: `profile`, `avatar` (streaming upload), `removeAvatar`, `deleteAccount` |
 | `/settings/export` | Download everything held about you, as JSON (§6.13) |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group (creator) or leave group (members). Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `leaveGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
-| `/groups/[groupId]/channels/[channelId]` | Channel: messages, pinned bar, members panel, composer. Actions: `send` (streaming upload), `setUploads`, `pin`, `unpin` |
-| `/dm`, `/dm/[userId]` | DM list, conversation. `/dm` action `open` (the sidebar's @handle box: an unknown handle is a small error under the box, never an error page). `/dm/[userId]` actions: `send` (streaming upload), `respond` (accept/decline invite) |
+| `/groups/[groupId]/channels/[channelId]` | Channel: messages, pinned bar, members panel, composer. Actions: `send` (streaming upload), `setUploads`, `setDisappear`, `pin`, `unpin` |
+| `/dm`, `/dm/[userId]` | DM list, conversation. `/dm` action `open` (the sidebar's @handle box: an unknown handle is a small error under the box, never an error page). `/dm/[userId]` actions: `send` (streaming upload), `setDisappear`, `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
 | `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
 | `/avatars/[name]` | Serve someone's current profile picture to any logged-in user (§6.11) |
@@ -298,6 +300,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - `mention` `{ notice }`, to the person mentioned.
   - `page` `{ from, at }`, to the person paged (§6.12).
   - `channel-pin` `{ groupId, channelId, pin }`, to every member of the group, when a channel's pin is set (`pin`) or cleared (`null`) (§6.15).
+  - `channel-disappear` `{ groupId, channelId, disappearAfter }`, to every member of the group, and `dm-disappear` `{ userIds, by, disappearAfter }`, to both people in the conversation, when a disappearing-messages setting changes (§6.16).
 - **Recipients are looked up when sending**, so removing someone from a group stops their updates at once. A message is the same `Message` / `DirectMessage` shape the pages load, so it renders identically.
 - **Publishing:** the `send` actions (channel and DM) and the group `invite` action call `publishChannelMessage` / `publishDirectMessage` after the write commits. Publishing logs errors and never throws, because the message is already saved.
 - **Heartbeat** every 30s: each socket is pinged, and one that didn't answer the previous ping is dropped. Its session is also re-checked, and if it has ended (logged out anywhere) the socket closes with code 4401. The ping also stops proxies timing out idle sockets.
@@ -343,6 +346,17 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - The creator has an × to unpin.
 - **In the list:** the pinned message has a yellow edge and a "Pinned" tag. The creator gets a pin button on each message (faint until hovered; always visible on touch screens) that pins it, or unpins it if it's the current pin.
 - **Live:** the `pin`/`unpin` actions push `channel-pin` to the group (`publishChannelPin`). The page keeps the pin in a writable `$derived` that follows the loaded data (so switching channels shows that channel's pin) and is overwritten by pushed changes.
+
+### 6.16 Disappearing messages (`disappearing.ts`)
+- **Where it's set:**
+  - In a channel, by the group creator only (members get 403, outsiders 404). Members see a timer badge in the header while it's on.
+  - In a DM conversation, by either person, without the other's agreement (as in most chat apps). The other person's header updates live and they get a popup saying who changed it. It can't be changed in a conversation with a deleted account.
+  - Choices: Off, 5 minutes, 1 hour, 8 hours, 1 day, 1 week, 4 weeks (`DISAPPEAR_AFTER_OPTIONS` in `src/lib/disappearing.ts`). Anything else is refused with 400.
+- **Fixed when sent:** each message's `expires_at` is set when it's posted, from the setting at that moment. Changing the setting only affects messages sent afterwards: old ones don't vanish early, and ones already gone don't come back. Invites sent as DMs never expire.
+- **Never shown once expired:** every read of messages uses `notExpired(alias)` (db.ts), which compares against the database clock. That covers the channel and DM lists, the conversation list, attachments (404), the pinned bar and the data export. So an expired message is hidden even before it's deleted.
+- **Deleted:** `startExpirySweeper` (started in `hooks.server.ts`, stopped on shutdown) runs at startup and every 30 s. It deletes expired messages in one transaction and then removes their files from disk. Their attachments, mentions and pins go by cascade.
+- **In the browser:** each disappearing message has a small timer (tooltip "Disappears at …"). `expiryClock` hides a message the moment it expires, without a reload. It doesn't tick: it sets one timer for the next expiry (`wakeAtNextExpiry`, capped at the browser's ~24.8-day timer limit).
+- **Limits:** it deletes from Semaphore only. Anyone in the conversation can still copy, screenshot or download a message first, and copies in backups made before it expired remain until those backups are pruned.
 
 ### 6.12 Paging
 - **Starting a page:**
@@ -510,7 +524,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 
 ## 13. Known limitations and possible follow-ups
 
-- **Messages:** no editing or deleting, and no message search.
+- **Messages:** no editing or deleting (other than disappearing messages, §6.16), and no message search.
 - **Bans:** removed members can rejoin through someone else's link or a new invite.
 - **Notifications:** only while a Semaphore tab is open (no Web Push, by design). Mentions made while no tab was connected are never notified.
 - **Live updates:** need the reverse proxy to forward WebSocket upgrades; without that, pages only update when reloaded. Only the open conversation and mentions are live (§6.9). There are no unread counts.

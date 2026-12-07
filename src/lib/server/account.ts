@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { transaction, type DB } from './db';
+import { notExpired, transaction, type DB } from './db';
 import { ChatError } from './types';
 import { DELETED_DISPLAY_NAME, deletedHandle } from '../handle';
 
@@ -123,7 +123,7 @@ export function exportAccount(db: DB, userId: number, uploadsDir: string, now = 
 			.prepare(
 				`SELECT m.id, m.body, m.created_at, c.name AS channel, g.name AS grp FROM messages m
 				 JOIN channels c ON c.id = m.channel_id JOIN groups g ON g.id = c.group_id
-				 WHERE m.user_id = ? ORDER BY m.id`
+				 WHERE m.user_id = ? AND ${notExpired('m')} ORDER BY m.id`
 			)
 			.all(userId) as { id: number; body: string; created_at: number; channel: string; grp: string }[]
 	).map((m) => ({
@@ -143,7 +143,7 @@ export function exportAccount(db: DB, userId: number, uploadsDir: string, now = 
 				 FROM direct_messages dm
 				 JOIN users o ON o.id = CASE WHEN dm.sender_id = ? THEN dm.recipient_id ELSE dm.sender_id END
 				 LEFT JOIN invites i ON i.id = dm.invite_id LEFT JOIN groups g ON g.id = i.group_id
-				 WHERE dm.sender_id = ? OR dm.recipient_id = ? ORDER BY dm.id`
+				 WHERE (dm.sender_id = ? OR dm.recipient_id = ?) AND ${notExpired('dm')} ORDER BY dm.id`
 			)
 			.all(userId, userId, userId) as {
 			id: number;
@@ -205,7 +205,7 @@ export function exportAccount(db: DB, userId: number, uploadsDir: string, now = 
 				`SELECT m.id, m.created_at, c.name AS channel, g.name AS grp, u.id AS aid, u.handle AS ahandle, u.display_name AS aname
 				 FROM mentions mt JOIN messages m ON m.id = mt.message_id JOIN channels c ON c.id = m.channel_id
 				 JOIN groups g ON g.id = c.group_id JOIN users u ON u.id = m.user_id
-				 WHERE mt.user_id = ? ORDER BY mt.id`
+				 WHERE mt.user_id = ? AND ${notExpired('m')} ORDER BY mt.id`
 			)
 			.all(userId) as { id: number; created_at: number; channel: string; grp: string; aid: number; ahandle: string; aname: string }[]
 	).map((m) => ({

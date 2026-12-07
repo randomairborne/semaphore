@@ -9,6 +9,7 @@ import { socketOrigin, startRealtime, stopRealtime } from '#lib/server/realtime.
 import { setAppShutdown } from '#lib/server/shutdown.ts';
 import { accessRedirect } from '#lib/server/routing.ts';
 import { sweepOrphanUploads } from '#lib/server/uploads.ts';
+import { startExpirySweeper } from '#lib/server/disappearing.ts';
 import { formatBytes } from '#lib/files.ts';
 import { accessSync, constants, mkdirSync } from 'node:fs';
 
@@ -38,6 +39,8 @@ export const init: ServerInit = () => {
 	// Leftovers from crashes or interrupted uploads that no message refers to.
 	const swept = sweepOrphanUploads(getDb(), uploads.directory);
 	if (swept.length) console.info(`[uploads] removed ${swept.length} unreferenced file(s)`);
+	// Disappearing messages: delete expired ones (and their files) now and every 30 seconds.
+	sweeper = startExpirySweeper(getDb, uploads.directory);
 	// Live updates: server.ts (or Vite in dev) forwards /realtime WebSocket upgrades to this.
 	startRealtime({ getDb, origin: socketOrigin(config.server.origin, dev) });
 	if (config.backup.enabled) {
@@ -63,6 +66,7 @@ export const init: ServerInit = () => {
 	setAppShutdown({
 		async stopAccepting() {
 			stopRealtime(true); // live sockets close politely, so browsers reconnect after a restart
+			sweeper?.stop();
 			await backups?.stop(); // and a backup that's under way finishes first
 		},
 		close: closeDb
@@ -71,6 +75,8 @@ export const init: ServerInit = () => {
 
 /** The backup schedule, if backups are on, so shutdown can stop it. */
 let backups: { stop: () => Promise<void> } | undefined;
+/** The disappearing-messages sweeper, so shutdown can stop it. */
+let sweeper: { stop: () => void } | undefined;
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE) ?? null;

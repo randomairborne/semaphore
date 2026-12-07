@@ -3,7 +3,10 @@ import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { getChannelPin, pinMessage, unpinMessage } from '#lib/server/pins.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
-import { getHub, publishChannelMessage, publishChannelPin } from '#lib/server/realtime.ts';
+import { getHub, publishChannelDisappear, publishChannelMessage, publishChannelPin } from '#lib/server/realtime.ts';
+import { setChannelDisappearAfter } from '#lib/server/disappearing.ts';
+import { ChatError } from '#lib/server/types.ts';
+import { parseDisappearAfter } from '#lib/disappearing.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -69,6 +72,21 @@ export const actions: Actions = {
 			return failFrom(err, { action: 'pin' });
 		}
 		publishChannelPin(getDb(), getHub(), groupId, channelId);
+	},
+	/** The group creator sets how long new messages here last ('' or 'off' = kept). */
+	setDisappear: async ({ request, params, locals }) => {
+		const groupId = parseId(params.groupId);
+		const channelId = parseId(params.channelId);
+		const seconds = parseDisappearAfter(formString(await request.formData(), 'seconds'));
+		let channel;
+		try {
+			if (seconds === undefined) throw new ChatError(400, 'Choose one of the offered times.');
+			channel = setChannelDisappearAfter(getDb(), locals.user!.id, groupId, channelId, seconds);
+		} catch (err) {
+			return failFrom(err, { action: 'setDisappear' });
+		}
+		publishChannelDisappear(getDb(), getHub(), groupId, channelId, channel.disappearAfter);
+		return { action: 'setDisappear' as const };
 	},
 	/** The group creator clears the channel's pin. */
 	unpin: async ({ request, params, locals }) => {

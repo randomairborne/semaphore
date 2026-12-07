@@ -229,6 +229,13 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .account-deleted { max-width: 68rem; margin: 1rem auto 0; padding: 0.7rem 1rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .conversation-closed { margin: 0; padding: 0.9rem var(--chat-pad); border-top: 1px solid var(--border); background: var(--panel); }
 
+/* disappearing messages: the setting in a chat header, and the timer on each message */
+.disappear-setting label { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.disappear-setting.on label { color: var(--accent); }
+.disappear-setting select { font: inherit; font-size: 0.8rem; padding: 0.2rem 0.3rem; border-radius: 6px; width: auto; }
+.disappear-badge { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--accent); white-space: nowrap; }
+.messages .meta .expires { display: inline-flex; align-self: center; color: var(--muted); }
+
 /* pinned message: a yellow bar at the bottom of the chat, above the composer */
 .pinned-bar { display: flex; align-items: center; gap: 0.25rem; padding: 0.35rem 0.5rem 0.35rem var(--chat-pad); border-top: 1px solid #f0d58a; background: #fff6d6; color: #5c4400; }
 .pinned-show { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0; background: none; color: inherit; text-align: left; border-radius: 6px; }

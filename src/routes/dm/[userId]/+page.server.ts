@@ -3,7 +3,10 @@ import { listDirectMessages, respondToInvite, sendDirectMessage } from '#lib/ser
 import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
 import { getConfig, getDb } from '#lib/server/instance.ts';
 import { receiveUpload } from '#lib/server/multipart.ts';
-import { getHub, publishDirectMessage } from '#lib/server/realtime.ts';
+import { getHub, publishDirectMessage, publishDmDisappear } from '#lib/server/realtime.ts';
+import { setDmDisappearAfter } from '#lib/server/disappearing.ts';
+import { ChatError } from '#lib/server/types.ts';
+import { parseDisappearAfter } from '#lib/disappearing.ts';
 import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -36,6 +39,21 @@ export const actions: Actions = {
 			return failFrom(err, { action: 'send' });
 		}
 		publishDirectMessage(getDb(), getHub(), messageId);
+	},
+	/** Either person sets how long new messages in the conversation last ('' or 'off' = kept). */
+	setDisappear: async ({ request, params, locals }) => {
+		const seconds = parseDisappearAfter(formString(await request.formData(), 'seconds'));
+		let otherId: number;
+		let by;
+		try {
+			otherId = parseId(params.userId);
+			if (seconds === undefined) throw new ChatError(400, 'Choose one of the offered times.');
+			by = setDmDisappearAfter(getDb(), locals.user!.id, otherId, seconds);
+		} catch (err) {
+			return failFrom(err, { action: 'setDisappear' });
+		}
+		publishDmDisappear(getHub(), by, otherId, seconds);
+		return { action: 'setDisappear' as const };
 	},
 	respond: async ({ request, locals }) => {
 		const data = await request.formData();

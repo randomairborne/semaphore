@@ -18,7 +18,7 @@ import type { DB } from './db';
 import { mentionNoticesForMessage } from './mentions';
 import { getChannelPin } from './pins';
 import { rejectUpgrade, setUpgradeHandler, type UpgradeHandler } from './realtime-bridge';
-import type { Account } from './types';
+import type { Account, PublicUser } from './types';
 import { CLOSE_SESSION_ENDED_CODE, type RealtimeEvent } from '../realtime-events';
 
 /** The part of a socket the hub needs (a `ws` WebSocket, or a fake in tests). */
@@ -123,6 +123,26 @@ export function publishChannelPin(db: DB, hub: Hub, groupId: number, channelId: 
 	} catch (err) {
 		console.error('[realtime] could not push channel pin', channelId, err);
 	}
+}
+
+/** Tell the group that how long new messages in a channel last has changed. */
+export function publishChannelDisappear(
+	db: DB,
+	hub: Hub,
+	groupId: number,
+	channelId: number,
+	disappearAfter: number | null
+): void {
+	try {
+		hub.send(memberIds(db, groupId), { type: 'channel-disappear', groupId, channelId, disappearAfter });
+	} catch (err) {
+		console.error('[realtime] could not push channel setting', channelId, err);
+	}
+}
+
+/** Tell both people in a conversation that `by` changed how long its new messages last. */
+export function publishDmDisappear(hub: Hub, by: PublicUser, otherId: number, disappearAfter: number | null): void {
+	hub.send([by.id, otherId], { type: 'dm-disappear', userIds: [by.id, otherId], by, disappearAfter });
 }
 
 // ---- accepting sockets ----------------------------------------------------------

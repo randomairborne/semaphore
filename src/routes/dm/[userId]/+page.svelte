@@ -5,7 +5,12 @@
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { onRealtime } from '#lib/realtime-client.ts';
-	import { isDirectMessageWith, mergeById } from '#lib/realtime-events.ts';
+	import { isDirectMessageWith, isDmDisappearWith, mergeById } from '#lib/realtime-events.ts';
+	import { expiryClock } from '#lib/expiry-clock.svelte.ts';
+	import { disappearLabel } from '#lib/disappearing.ts';
+	import { showInfo } from '#lib/toasts.svelte.ts';
+	import DisappearSetting from '#lib/components/DisappearSetting.svelte';
+	import TimerIcon from '#lib/components/TimerIcon.svelte';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import { isDeletedHandle } from '#lib/handle.ts';
@@ -18,12 +23,28 @@
 
 	// Messages pushed over the socket since the page loaded, shown after the loaded ones.
 	let live = $state<PageProps['data']['messages']>([]);
-	const messages = $derived(mergeById(data.messages, live));
+	const allMessages = $derived(mergeById(data.messages, live));
+	// Disappearing messages drop out of the list the moment they expire.
+	const clock = expiryClock(() => allMessages);
+	const messages = $derived(clock.visible(allMessages));
+	// How long new messages here last; follows the loaded data, overridden by live changes.
+	let disappearAfter = $derived(data.disappearAfter);
 	$effect(() => {
 		const otherId = data.other.id;
 		live = [];
 		return onRealtime((event) => {
 			if (isDirectMessageWith(event, otherId)) live = [...live, event.message];
+			if (isDmDisappearWith(event, otherId)) {
+				disappearAfter = event.disappearAfter;
+				// Tell the other person who changed it; whoever changed it already knows.
+				if (event.by.id === otherId) {
+					showInfo(
+						event.disappearAfter === null
+							? `${event.by.displayName} turned off disappearing messages.`
+							: `${event.by.displayName} set new messages to disappear after ${disappearLabel(event.disappearAfter)}.`
+					);
+				}
+			}
 		});
 	});
 </script>
@@ -34,6 +55,7 @@
 	<header class="chat-header">
 		<span class="person" {@attach personContextMenu(data.other, data.user?.id)}><Avatar user={data.other} size={28} /></span>
 		<h1 {@attach personContextMenu(data.other, data.user?.id)}>{data.other.displayName} {#if !otherDeleted}<span class="handle">@{data.other.handle}</span>{/if}</h1>
+		<DisappearSetting value={disappearAfter} canEdit={!otherDeleted} where="this conversation" />
 		<DrawerToggle name="conversations" label="Chats" />
 	</header>
 
@@ -47,6 +69,9 @@
 				<div class="meta">
 					<strong {@attach personContextMenu(author, data.user?.id)}>{author.displayName}</strong>
 					<time>{formatTime(msg.createdAt)}</time>
+					{#if msg.expiresAt !== null}
+						<span class="expires" title="Disappears at {formatTime(msg.expiresAt)}" aria-label="Disappears at {formatTime(msg.expiresAt)}" role="img"><TimerIcon size={12} /></span>
+					{/if}
 				</div>
 				{#if msg.invite}
 					<div class="invite">
@@ -81,5 +106,6 @@
 			files={data.uploads.serverEnabled ? { maxBytes: data.uploads.maxFileBytes } : null}
 		/>
 	{/if}
+	{#if form?.action === 'setDisappear' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 	{#if form?.action === 'respond' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 </div>

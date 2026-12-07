@@ -249,6 +249,29 @@ describe('migrations', () => {
 		expect(db.prepare('SELECT COUNT(*) AS n FROM channel_pins').get()).toEqual({ n: 0 });
 	});
 
+	it('adds disappearing messages in migration 9: existing channels and messages are kept', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		for (const m of MIGRATIONS.slice(0, 8)) m(db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x'), (2, 'b@b.co', 'b', 'B', 'x');
+			INSERT INTO groups (id, name, owner_id) VALUES (1, 'G', 1);
+			INSERT INTO channels (id, group_id, name) VALUES (1, 1, 'general');
+			INSERT INTO messages (id, channel_id, user_id, body) VALUES (1, 1, 1, 'hi');
+			INSERT INTO direct_messages (id, sender_id, recipient_id, body) VALUES (1, 1, 2, 'yo');
+			PRAGMA user_version = 8;
+		`);
+		migrate(db);
+		expect(db.prepare('SELECT disappear_after FROM channels').get()).toEqual({ disappear_after: null });
+		expect(db.prepare('SELECT expires_at FROM messages').get()).toEqual({ expires_at: null });
+		expect(db.prepare('SELECT expires_at FROM direct_messages').get()).toEqual({ expires_at: null });
+		// A DM setting is stored once per pair, lowest id first, and goes with either account.
+		db.exec('INSERT INTO dm_settings (user_low, user_high, disappear_after) VALUES (1, 2, 3600)');
+		expect(() => db.exec('INSERT INTO dm_settings (user_low, user_high, disappear_after) VALUES (2, 1, 60)')).toThrow(/CHECK/);
+		db.exec('DELETE FROM direct_messages; DELETE FROM users WHERE id = 2');
+		expect(db.prepare('SELECT COUNT(*) AS n FROM dm_settings').get()).toEqual({ n: 0 });
+	});
+
 	it('upgrades a pre-versioning (v0) database without losing data', () => {
 		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
 		const path = join(dir, 'legacy.db');

@@ -252,10 +252,37 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 				pinned_by INTEGER NOT NULL REFERENCES users(id),
 				pinned_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
 			);
+		`),
+
+	// 9: disappearing messages. A channel (set by the group creator) or a DM conversation (set
+	//    by either person) can have its new messages deleted after disappear_after seconds
+	//    (NULL = kept). Each message records when it expires, fixed when it's sent.
+	(db) =>
+		db.exec(`
+			ALTER TABLE channels ADD COLUMN disappear_after INTEGER;
+			CREATE TABLE dm_settings (
+				user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				disappear_after INTEGER,
+				PRIMARY KEY (user_low, user_high),
+				CHECK (user_low < user_high)
+			);
+			ALTER TABLE messages ADD COLUMN expires_at INTEGER;
+			ALTER TABLE direct_messages ADD COLUMN expires_at INTEGER;
+			CREATE INDEX messages_by_expiry ON messages (expires_at) WHERE expires_at IS NOT NULL;
+			CREATE INDEX direct_messages_by_expiry ON direct_messages (expires_at) WHERE expires_at IS NOT NULL;
 		`)
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
+
+/**
+ * SQL condition: the message aliased `alias` (in messages or direct_messages) hasn't expired.
+ * Every read of messages uses it, so a disappeared message is never shown, even in the moments
+ * before the sweeper deletes it.
+ */
+export const notExpired = (alias: string) =>
+	`(${alias}.expires_at IS NULL OR ${alias}.expires_at > unixepoch('subsec') * 1000)`;
 
 /** Apply any migrations the database hasn't had yet, each in its own transaction. */
 export function migrate(db: DB): void {
