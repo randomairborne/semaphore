@@ -410,6 +410,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Docker:** a multi-stage build.
   - The build stage runs on `$BUILDPLATFORM`. There are no native modules, so it never needs emulation.
   - The runtime image is `node:26-alpine`, running as the `node` user with volumes `/data` and `/backups`. It has **no built-in config**: mount one at `/etc/semaphore/config.toml`, or it exits.
+  - It holds `build/` plus only the source files Node runs directly: `server.ts`, `scripts/backup.ts` and what they import, copied one by one. A missed import crashes the container at startup with `ERR_MODULE_NOT_FOUND` (it happened with `src/lib/files.ts`), so `src/lib/dockerfile.test.ts` follows their imports and fails if the Dockerfile doesn't copy one.
   - The health check probes `127.0.0.1:3000/`, so keep port 3000.
 - **CI** (`.github/workflows/docker.yml`): runs the tests and type-check, then builds `linux/amd64` and `linux/arm64` and pushes to `ghcr.io/randomairborne/semaphore`.
   - Pushes to `main` publish `latest` and `sha-…`; `vX.Y.Z` tags publish semver tags; pull requests only build.
@@ -449,7 +450,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Env vars:** these would be declared in `src/env.ts`. Semaphore deliberately has none.
 - **`ActionResult`:** results carry `location`, and `App.Error` includes `status`.
 - **Generated tsconfig:** `npm install` deletes the generated `node_modules/$app/tsconfig`; run `svelte-kit sync` (which `npm test` and `npm run check` already do).
-- **Shared code run directly by Node:** files used by `server.ts` / `scripts/` (`config.ts`, `backup.ts`, `files.ts`, `realtime-bridge.ts`) must use **explicit `.ts` relative imports** and only TypeScript that type-stripping can run (no enums, no parameter properties).
+- **Shared code run directly by Node:** files used by `server.ts` / `scripts/` (`config.ts`, `backup.ts`, `files.ts`, `realtime-bridge.ts`) must use **explicit `.ts` relative imports** and only TypeScript that type-stripping can run (no enums, no parameter properties). They must also be copied into the Docker image (checked by `dockerfile.test.ts`, §9).
 
 ---
 

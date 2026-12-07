@@ -30,7 +30,10 @@ COPY --from=build /app/build ./build
 COPY --from=build /app/server.ts ./
 # `npm run backup` (or `node scripts/backup.ts`) for on-demand backups inside the container.
 COPY --from=build /app/scripts/backup.ts ./scripts/
+# Source files server.ts and scripts/backup.ts import directly (Node runs them as-is). Keep this in
+# step with their imports: src/lib/dockerfile.test.ts fails if one is missing.
 COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts /app/src/lib/server/realtime-bridge.ts ./src/lib/server/
+COPY --from=build /app/src/lib/files.ts ./src/lib/
 COPY --from=build --chown=node:node /volumes/data /data
 COPY --from=build --chown=node:node /volumes/backups /backups
 
