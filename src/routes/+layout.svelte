@@ -4,6 +4,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
+	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -24,6 +25,7 @@
 	<div class="app">
 		<header class="topbar">
 			<a href="/" class="brand" aria-label="Semaphore home"><Logo size={26} title={null} /><span>Semaphore</span></a>
+			<div class="tab-strip">
 			<nav class="tabs" aria-label="Groups">
 				{#each data.groups as group (group.id)}
 					{@const href = `/groups/${group.id}`}
@@ -31,8 +33,11 @@
 						{group.name}
 					</a>
 				{/each}
-				<a href="/" class="tab new" class:active={page.url.pathname === '/'} title="Create a group">+ New group</a>
 			</nav>
+			<button class="add-group" commandfor="new-group-dialog" command="show-modal" title="Create a group" aria-label="Create a group">
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+			</button>
+			</div>
 			<div class="topbar-right">
 				<a href="/dm" class="tab" class:active={isActive('/dm')}>
 					Messages
@@ -46,6 +51,7 @@
 		</header>
 		<div class="workspace">{@render children()}</div>
 	</div>
+	<NewGroupDialog />
 {:else}
 	{@render children()}
 {/if}
