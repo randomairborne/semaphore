@@ -6,9 +6,16 @@
 		name: string;
 		size: number;
 		isImage: boolean;
+		isAudio: boolean;
 	}
 	let { attachments }: { attachments: Attachment[] } = $props();
 </script>
+
+{#snippet fileIcon()}
+	<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+		><path d="M4 1.5h5L12.5 5v9.5h-8.5z M9 1.5V5h3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg
+	>
+{/snippet}
 
 {#if attachments.length}
 	<ul class="attachments">
@@ -18,11 +25,20 @@
 					<a href="/files/{a.id}" target="_blank" rel="noopener" class="image-attachment" title="{a.name} ({formatBytes(a.size)})">
 						<img src="/files/{a.id}" alt={a.name} loading="lazy" />
 					</a>
+				{:else if a.isAudio}
+					<!-- Played in place with the browser's own controls; the name doubles as a download link. -->
+					<figure class="audio-attachment">
+						<figcaption>
+							<a href="/files/{a.id}" download={a.name} title="Download {a.name}"
+								>{@render fileIcon()}<span class="file-name">{a.name}</span></a
+							>
+							<span class="file-size">{formatBytes(a.size)}</span>
+						</figcaption>
+						<audio controls preload="metadata" src="/files/{a.id}" aria-label="Play {a.name}"></audio>
+					</figure>
 				{:else}
 					<a href="/files/{a.id}" download={a.name} class="file-attachment">
-						<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
-							><path d="M4 1.5h5L12.5 5v9.5h-8.5z M9 1.5V5h3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg
-						>
+						{@render fileIcon()}
 						<span class="file-name">{a.name}</span>
 						<span class="file-size">{formatBytes(a.size)}</span>
 					</a>

@@ -34,14 +34,36 @@ const startsWith = (b: Uint8Array, sig: number[]) => sig.every((byte, i) => b[i]
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
 
 /**
+ * An MP3: an ID3v2 tag ("ID3", major version 2–4), or a bare MPEG audio Layer III frame header
+ * (11 sync bits; a valid version, bitrate and sample rate). Other MPEG layers and AAC don't match.
+ */
+function isMp3(b: Uint8Array): boolean {
+	if (ascii(b, 0, 3) === 'ID3') return b[3] >= 2 && b[3] <= 4 && b[4] !== 0xff;
+	if (b[0] !== 0xff || (b[1] & 0xe0) !== 0xe0) return false;
+	const version = (b[1] >> 3) & 0b11; // 01 is reserved
+	const layer = (b[1] >> 1) & 0b11; // 01 = Layer III
+	const bitrate = b[2] >> 4; // 1111 is invalid
+	const sampleRate = (b[2] >> 2) & 0b11; // 11 is reserved
+	return version !== 0b01 && layer === 0b01 && bitrate !== 0b1111 && sampleRate !== 0b11;
+}
+
+/** Audio types played inline (with the browser's own player). Anything else is a download. */
+const AUDIO_SIGNATURES: { mime: string; test: (b: Uint8Array) => boolean }[] = [{ mime: 'audio/mpeg', test: isMp3 }];
+
+/**
  * The MIME type to record for a file, decided from its first bytes, never from the
- * client's claim: a known image type, or application/octet-stream for everything else.
+ * client's claim: a known image or audio type, or application/octet-stream for everything else.
  */
 export function sniffMimeType(bytes: Uint8Array): string {
-	return IMAGE_SIGNATURES.find((s) => s.test(bytes))?.mime ?? 'application/octet-stream';
+	return (
+		IMAGE_SIGNATURES.find((s) => s.test(bytes))?.mime ??
+		AUDIO_SIGNATURES.find((s) => s.test(bytes))?.mime ??
+		'application/octet-stream'
+	);
 }
 
 export const isInlineImage = (mimeType: string) => IMAGE_SIGNATURES.some((s) => s.mime === mimeType);
+export const isInlineAudio = (mimeType: string) => AUDIO_SIGNATURES.some((s) => s.mime === mimeType);
 
 /**
  * Make an uploader's filename safe to store and show: drop any path, control characters
@@ -101,19 +123,48 @@ export function sweepOrphanUploads(db: DB, dir: string, minAgeMs = 60 * 60 * 100
 }
 
 /**
- * Response headers for serving an attachment. Images are shown inline; everything else is
- * forced to download. Either way the browser must not sniff a different type or run
- * anything in it, so an uploaded HTML or SVG file can't execute in Semaphore's origin.
+ * Response headers for serving an attachment. Images and audio are served inline (shown, or
+ * played); everything else is forced to download. Either way the browser must not sniff a
+ * different type or run anything in it, so an uploaded HTML or SVG file can't execute in
+ * Semaphore's origin. Byte ranges are offered so audio can seek (Safari won't play without them).
  */
 export function attachmentHeaders(a: { originalName: string; mimeType: string; size: number }): Record<string, string> {
-	const inline = isInlineImage(a.mimeType);
+	const inline = isInlineImage(a.mimeType) || isInlineAudio(a.mimeType);
 	const asciiName = a.originalName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
 	return {
 		'content-type': inline ? a.mimeType : 'application/octet-stream',
 		'content-length': String(a.size),
 		'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(a.originalName)}`,
+		'accept-ranges': 'bytes',
 		'x-content-type-options': 'nosniff',
 		'content-security-policy': "default-src 'none'; sandbox",
 		'cache-control': 'private, max-age=3600'
 	};
+}
+
+/**
+ * The byte range a `Range` header asks for, for a file of `size` bytes: `{ start, end }`
+ * (inclusive), null to send the whole file (no header, or one we don't serve: several ranges,
+ * other units, garbage), or 'unsatisfiable' when it lies wholly outside the file (answer 416).
+ */
+export function parseRange(header: string | null, size: number): { start: number; end: number } | null | 'unsatisfiable' {
+	if (!header) return null;
+	const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+	if (!match || (match[1] === '' && match[2] === '')) return null;
+	let start: number;
+	let end: number;
+	if (match[1] === '') {
+		// "-N": the last N bytes.
+		const suffix = Number(match[2]);
+		if (suffix === 0) return 'unsatisfiable';
+		start = Math.max(0, size - suffix);
+		end = size - 1;
+	} else {
+		start = Number(match[1]);
+		const requestedEnd = match[2] === '' ? Infinity : Number(match[2]);
+		if (requestedEnd < start) return null; // backwards, so malformed: ignore it
+		end = Math.min(requestedEnd, size - 1);
+	}
+	if (start >= size || size === 0) return 'unsatisfiable';
+	return { start, end };
 }

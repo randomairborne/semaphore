@@ -52,9 +52,9 @@ describe('posting files', () => {
 		]);
 		const [msg] = listMessages(db, group.id, general.id, bob.id);
 		expect(msg.body).toBe('two files');
-		expect(msg.attachments.map(({ name, size, isImage }) => ({ name, size, isImage }))).toEqual([
-			{ name: 'cat.png', size: 100, isImage: true },
-			{ name: 'plan.pdf', size: 2048, isImage: false }
+		expect(msg.attachments.map(({ name, size, isImage, isAudio }) => ({ name, size, isImage, isAudio }))).toEqual([
+			{ name: 'cat.png', size: 100, isImage: true, isAudio: false },
+			{ name: 'plan.pdf', size: 2048, isImage: false, isAudio: false }
 		]);
 	});
 

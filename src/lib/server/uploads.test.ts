@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
 	attachmentHeaders,
+	isInlineAudio,
 	isInlineImage,
+	parseRange,
 	removeStoredFiles,
 	sanitizeFileName,
 	sniffMimeType,
@@ -46,6 +48,60 @@ describe('sniffMimeType', () => {
 	it('ignores what the file is called', () => {
 		// sniffMimeType only sees bytes, so "photo.png" containing HTML stays a download.
 		expect(sniffMimeType(text('<html>'))).toBe('application/octet-stream');
+	});
+});
+
+describe('MP3 sniffing', () => {
+	it.each([
+		['an ID3v2.3 tag', bytes(0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0x1f, 0x76)],
+		['an ID3v2.4 tag', bytes(0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 10)],
+		['an MPEG-1 Layer III frame (128 kbps, 44.1 kHz)', bytes(0xff, 0xfb, 0x90, 0x64, 0, 0)],
+		['an MPEG-2 Layer III frame', bytes(0xff, 0xf3, 0x64, 0xc4, 0, 0)],
+		['an MPEG-2.5 Layer III frame', bytes(0xff, 0xe3, 0x18, 0xc4, 0, 0)]
+	])('recognises %s as audio/mpeg', (_, b) => {
+		expect(sniffMimeType(b)).toBe('audio/mpeg');
+		expect(isInlineAudio('audio/mpeg')).toBe(true);
+		expect(isInlineImage('audio/mpeg')).toBe(false);
+	});
+	it.each([
+		['AAC (ADTS)', bytes(0xff, 0xf1, 0x50, 0x80, 0, 0)],
+		['MPEG Layer II', bytes(0xff, 0xfd, 0x90, 0x64, 0, 0)],
+		['a reserved MPEG version', bytes(0xff, 0xeb, 0x90, 0x64, 0, 0)],
+		['an invalid bitrate', bytes(0xff, 0xfb, 0xf0, 0x64, 0, 0)],
+		['a reserved sample rate', bytes(0xff, 0xfb, 0x9c, 0x64, 0, 0)],
+		['a malformed ID3 version', bytes(0x49, 0x44, 0x33, 9, 0, 0, 0, 0, 0, 0)],
+		['text that starts "ID3"', text('ID3 notes about tags')],
+		['too short to tell', bytes(0xff)]
+	])('does not mistake %s for an MP3', (_, b) => {
+		expect(sniffMimeType(b)).toBe('application/octet-stream');
+	});
+	it('still recognises a JPEG (which also starts with 0xFF)', () => {
+		expect(sniffMimeType(bytes(0xff, 0xd8, 0xff, 0xe0, 0, 0))).toBe('image/jpeg');
+	});
+});
+
+describe('parseRange', () => {
+	it.each([
+		['bytes=0-1', 100, { start: 0, end: 1 }],
+		['bytes=10-', 100, { start: 10, end: 99 }],
+		['bytes=-10', 100, { start: 90, end: 99 }],
+		['bytes=-500', 100, { start: 0, end: 99 }],
+		['bytes=50-5000', 100, { start: 50, end: 99 }],
+		[' bytes=0-0 ', 100, { start: 0, end: 0 }]
+	])('%j of %i bytes → %j', (header, size, expected) => {
+		expect(parseRange(header, size)).toEqual(expected);
+	});
+	it.each([[null], [''], ['bytes=0-1,5-9'], ['items=0-1'], ['bytes=-'], ['bytes=abc'], ['bytes=9-3']])(
+		'%j means the whole file',
+		(header) => {
+			expect(parseRange(header, 100)).toBeNull();
+		}
+	);
+	it.each([['bytes=100-'], ['bytes=200-300'], ['bytes=-0']])('%j is unsatisfiable for 100 bytes', (header) => {
+		expect(parseRange(header, 100)).toBe('unsatisfiable');
+	});
+	it('any range is unsatisfiable for an empty file', () => {
+		expect(parseRange('bytes=0-', 0)).toBe('unsatisfiable');
 	});
 });
 
@@ -122,6 +178,14 @@ describe('attachmentHeaders', () => {
 		expect(h['content-type']).toBe('image/png');
 		expect(h['content-disposition']).toMatch(/^inline; filename="cat.png"/);
 		expect(h['content-length']).toBe('12');
+	});
+	it('serves MP3s inline with their type, so they play in place, and offers byte ranges', () => {
+		const h = attachmentHeaders({ originalName: 'song.mp3', mimeType: 'audio/mpeg', size: 12 });
+		expect(h['content-type']).toBe('audio/mpeg');
+		expect(h['content-disposition']).toMatch(/^inline; filename="song.mp3"/);
+		expect(h['accept-ranges']).toBe('bytes');
+		expect(h['x-content-type-options']).toBe('nosniff');
+		expect(h['content-security-policy']).toBe("default-src 'none'; sandbox");
 	});
 	it('forces everything else to download as an opaque type', () => {
 		const h = attachmentHeaders({ originalName: 'page.html', mimeType: 'application/octet-stream', size: 5 });

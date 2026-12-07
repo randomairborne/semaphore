@@ -2,7 +2,7 @@ import { transaction, type DB } from './db';
 import { findPublicUserByHandle, findPublicUserById, normalizeHandle } from './auth';
 import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
-import { isInlineImage, type StoredUpload } from './uploads';
+import { isInlineAudio, isInlineImage, type StoredUpload } from './uploads';
 import { MAX_FILES_PER_MESSAGE } from '../files';
 
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -27,6 +27,8 @@ export interface Attachment {
 	size: number;
 	/** True for recognised image types, which are shown inline rather than as a download link. */
 	isImage: boolean;
+	/** True for recognised audio (MP3), which gets a player rather than just a download link. */
+	isAudio: boolean;
 }
 export interface Message {
 	id: number;
@@ -435,7 +437,13 @@ function attachmentsFor(
 	}[];
 	for (const r of rows) {
 		const list = byMessage.get(r.owner_id) ?? [];
-		list.push({ id: r.id, name: r.original_name, size: r.size, isImage: isInlineImage(r.mime_type) });
+		list.push({
+			id: r.id,
+			name: r.original_name,
+			size: r.size,
+			isImage: isInlineImage(r.mime_type),
+			isAudio: isInlineAudio(r.mime_type)
+		});
 		byMessage.set(r.owner_id, list);
 	}
 	return byMessage;

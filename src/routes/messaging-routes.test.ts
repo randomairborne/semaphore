@@ -16,7 +16,7 @@ import {
 } from '#lib/server/chat.ts';
 import { createInviteLink, listInviteLinks } from '#lib/server/invite-links.ts';
 import { getHub } from '#lib/server/realtime.ts';
-import { event, failMessage, formRequest, listen, okValue, outcome, textFile } from '#lib/server/route-test-utils.ts';
+import { ORIGIN, event, failMessage, formRequest, listen, okValue, outcome, textFile } from '#lib/server/route-test-utils.ts';
 import { disposeInstance, freshInstance, getConfig, getDb } from '#lib/server/test-instance.ts';
 import { makeUser } from '#lib/server/test-utils.ts';
 import { EXPIRY_CHOICES, MAX_USES_CHOICES, choiceValue } from '#lib/invite-options.ts';
@@ -435,6 +435,48 @@ describe('GET /files/[id]', () => {
 		expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="notes.txt"/);
 		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
 		expect(res.headers.get('content-security-policy')).toContain('sandbox');
+	});
+
+	it('serves an MP3 inline to play in place, with byte ranges for seeking', async () => {
+		const { alice, bob, params } = setup();
+		// An ID3 tag, then some "audio": enough for the server to recognise an MP3 from its bytes.
+		const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0, 0, 0, 0, 10]), Buffer.alloc(90, 7)]);
+		const { id } = await upload(alice, params, new File([mp3], 'song.mp3', { type: 'application/octet-stream' }));
+		const [msg] = (await okValue<{ messages: { attachments: { isAudio: boolean; isImage: boolean }[] }[] }>(() =>
+			channelPage.load(event({ user: bob, params }))
+		)).messages;
+		expect(msg.attachments[0]).toMatchObject({ isAudio: true, isImage: false });
+
+		const get = (range?: string) =>
+			okValue<Response>(() =>
+				files.GET(
+					event({
+						user: bob,
+						params: { id: String(id) },
+						request: new Request(`${ORIGIN}/files/${id}`, { headers: range ? { range } : {} })
+					})
+				)
+			);
+		const whole = await get();
+		expect(whole.status).toBe(200);
+		expect(whole.headers.get('content-type')).toBe('audio/mpeg');
+		expect(whole.headers.get('content-disposition')).toMatch(/^inline/);
+		expect(whole.headers.get('accept-ranges')).toBe('bytes');
+		expect(Buffer.from(await whole.arrayBuffer())).toEqual(mp3);
+
+		const part = await get('bytes=0-2');
+		expect(part.status).toBe(206);
+		expect(part.headers.get('content-range')).toBe(`bytes 0-2/${mp3.length}`);
+		expect(part.headers.get('content-length')).toBe('3');
+		expect(Buffer.from(await part.arrayBuffer()).toString()).toBe('ID3');
+
+		const tail = await get('bytes=-5');
+		expect(tail.status).toBe(206);
+		expect(Buffer.from(await tail.arrayBuffer())).toEqual(mp3.subarray(-5));
+
+		const beyond = await get(`bytes=${mp3.length}-`);
+		expect(beyond.status).toBe(416);
+		expect(beyond.headers.get('content-range')).toBe(`bytes */${mp3.length}`);
 	});
 
 	it('serves an HTML upload as a download, never as a page', async () => {
