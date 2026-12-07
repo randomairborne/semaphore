@@ -99,7 +99,7 @@ export function startBackupSchedule(
 	getDb: () => DatabaseSync,
 	config: Config['backup'],
 	log: Logger = console
-): { stop: () => void; tick: () => Promise<string | null> } {
+): { stop: () => void; tick: () => Promise<string | null>; firstRun: Promise<string | null> } {
 	const intervalMs = config.intervalHours * 60 * 60 * 1000;
 	let running = false;
 
@@ -122,6 +122,6 @@ export function startBackupSchedule(
 	// Check often enough to be roughly on time, but no more than every 15 minutes.
 	const timer = setInterval(tick, Math.min(intervalMs, 15 * 60 * 1000));
 	timer.unref?.();
-	void tick();
-	return { stop: () => clearInterval(timer), tick };
+	const firstRun = tick(); // back up straight away if one is due
+	return { stop: () => clearInterval(timer), tick, firstRun };
 }

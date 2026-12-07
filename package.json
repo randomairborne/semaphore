@@ -19,6 +19,7 @@
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@types/busboy": "^1.5.5",
 		"@types/node": "^26.6.11",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
@@ -31,6 +32,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
+		"busboy": "^1.6.0",
 		"smol-toml": "^1.9.1"
 	}
 }

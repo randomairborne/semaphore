@@ -10,10 +10,9 @@ export function formatBytes(bytes: number): string {
 	return `${value >= 10 || Number.isInteger(value) ? Math.round(value) : value.toFixed(1)} ${unit}`;
 }
 
-/** "Files can be at most 10 MB." */
+/** "Files can be at most 10 MB." (or "… 500 KB." for small limits) */
 export function tooLargeMessage(maxBytes: number): string {
-	const mb = maxBytes / MB;
-	return `Files can be at most ${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB.`;
+	return `Files can be at most ${formatBytes(maxBytes)}.`;
 }
 
 /**

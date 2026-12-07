@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Attachments from '#lib/components/Attachments.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -36,14 +37,20 @@
 							<span class="status {msg.invite.status}">{msg.invite.status}</span>
 						{/if}
 					</div>
-				{:else}
+				{:else if msg.body}
 					<p class="body">{msg.body}</p>
 				{/if}
+				<Attachments attachments={msg.attachments} />
 			</li>
 		{:else}
 			<li class="muted">No messages yet. Say hi!</li>
 		{/each}
 	</ol>
 
-	<MessageComposer placeholder="Message {data.other.displayName}" error={form?.error} />
+	<MessageComposer
+		placeholder="Message {data.other.displayName}"
+		error={form?.action === 'send' ? form.error : undefined}
+		files={data.uploads.serverEnabled ? { maxBytes: data.uploads.maxFileBytes } : null}
+	/>
+	{#if form?.action === 'respond' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 </div>

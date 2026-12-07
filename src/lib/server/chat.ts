@@ -45,6 +45,7 @@ export interface DirectMessage {
 	body: string;
 	createdAt: number;
 	invite: { id: number; groupId: number; groupName: string; status: InviteStatus } | null;
+	attachments: Attachment[];
 }
 export interface Conversation {
 	user: PublicUser;
@@ -304,6 +305,7 @@ export function listMessages(
 		.all(channelId, limit) as unknown as MessageRow[];
 	const attachments = attachmentsFor(
 		db,
+		'message_id',
 		rows.map((r) => r.id)
 	);
 	return rows.map((r) => ({
@@ -315,33 +317,56 @@ export function listMessages(
 	}));
 }
 
-/** Attachments of the given messages, grouped by message id, in upload order. */
-function attachmentsFor(db: DB, messageIds: number[]): Map<number, Attachment[]> {
+/** Attachments of the given channel or direct messages, grouped by message id, in upload order. */
+function attachmentsFor(
+	db: DB,
+	column: 'message_id' | 'direct_message_id',
+	ids: number[]
+): Map<number, Attachment[]> {
 	const byMessage = new Map<number, Attachment[]>();
-	if (messageIds.length === 0) return byMessage;
+	if (ids.length === 0) return byMessage;
 	const rows = db
 		.prepare(
-			`SELECT id, message_id, original_name, mime_type, size FROM attachments
-			 WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY id`
+			`SELECT id, ${column} AS owner_id, original_name, mime_type, size FROM attachments
+			 WHERE ${column} IN (SELECT value FROM json_each(?)) ORDER BY id`
 		)
-		.all(JSON.stringify(messageIds)) as {
+		.all(JSON.stringify(ids)) as {
 		id: number;
-		message_id: number;
+		owner_id: number;
 		original_name: string;
 		mime_type: string;
 		size: number;
 	}[];
 	for (const r of rows) {
-		const list = byMessage.get(r.message_id) ?? [];
+		const list = byMessage.get(r.owner_id) ?? [];
 		list.push({ id: r.id, name: r.original_name, size: r.size, isImage: isInlineImage(r.mime_type) });
-		byMessage.set(r.message_id, list);
+		byMessage.set(r.owner_id, list);
 	}
 	return byMessage;
 }
 
+function checkFileCount(files: StoredUpload[]): void {
+	if (files.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+		throw new ChatError(400, `A message can have at most ${MAX_ATTACHMENTS_PER_MESSAGE} files.`);
+	}
+}
+
+/** Record saved uploads as attachments of a channel message or a direct message. */
+function insertAttachments(
+	db: DB,
+	column: 'message_id' | 'direct_message_id',
+	ownerId: number,
+	files: StoredUpload[]
+): void {
+	const attach = db.prepare(
+		`INSERT INTO attachments (${column}, stored_name, original_name, mime_type, size) VALUES (?, ?, ?, ?, ?)`
+	);
+	for (const f of files) attach.run(ownerId, f.storedName, f.originalName, f.mimeType, f.size);
+}
+
 /**
- * Post a message, optionally with files already saved by `saveUpload`. Text may be empty
- * when files are attached. Files are refused (403) if the channel has uploads turned off.
+ * Post a message, optionally with files already stored by `receiveUpload`. Text may be
+ * empty when files are attached. Files are refused (403) if the channel has uploads off.
  */
 export function postMessage(
 	db: DB,
@@ -355,9 +380,7 @@ export function postMessage(
 	if (files.length > 0 && !channel.uploadsEnabled) {
 		throw new ChatError(403, `File uploads are turned off in #${channel.name}.`);
 	}
-	if (files.length > MAX_ATTACHMENTS_PER_MESSAGE) {
-		throw new ChatError(400, `A message can have at most ${MAX_ATTACHMENTS_PER_MESSAGE} files.`);
-	}
+	checkFileCount(files);
 	const text = validateMessageBody(body, files.length > 0);
 	return transaction(db, () => {
 		const messageId = Number(
@@ -367,20 +390,18 @@ export function postMessage(
 				text
 			).lastInsertRowid
 		);
-		const attach = db.prepare(
-			'INSERT INTO attachments (message_id, stored_name, original_name, mime_type, size) VALUES (?, ?, ?, ?, ?)'
-		);
-		for (const f of files) attach.run(messageId, f.storedName, f.originalName, f.mimeType, f.size);
+		insertAttachments(db, 'message_id', messageId, files);
 		recordMentions(db, messageId, groupId, userId, text);
 		return messageId;
 	});
 }
 
 /**
- * An attachment's file details, for serving it. Only members of the group the file was
- * posted in can get it; everyone else gets the same 404 as for a file that doesn't exist.
+ * An attachment's file details, for serving it. Channel files go only to members of the
+ * group they were posted in; DM files only to the two people in that conversation.
+ * Everyone else gets the same 404 as for a file that doesn't exist.
  */
-export function getAttachmentForMember(
+export function getAttachmentForUser(
 	db: DB,
 	attachmentId: number,
 	userId: number
@@ -389,12 +410,16 @@ export function getAttachmentForMember(
 		.prepare(
 			`SELECT a.stored_name, a.original_name, a.mime_type, a.size
 			 FROM attachments a
-			 JOIN messages m ON m.id = a.message_id
-			 JOIN channels c ON c.id = m.channel_id
-			 JOIN group_members gm ON gm.group_id = c.group_id AND gm.user_id = ?
-			 WHERE a.id = ?`
+			 LEFT JOIN messages m ON m.id = a.message_id
+			 LEFT JOIN channels c ON c.id = m.channel_id
+			 LEFT JOIN direct_messages dm ON dm.id = a.direct_message_id
+			 WHERE a.id = ?
+			   AND (
+			     EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.user_id = ?)
+			     OR ? IN (dm.sender_id, dm.recipient_id)
+			   )`
 		)
-		.get(userId, attachmentId) as
+		.get(attachmentId, userId, userId) as
 		| { stored_name: string; original_name: string; mime_type: string; size: number }
 		| undefined;
 	if (!row) throw new ChatError(404, 'File not found.');
@@ -420,21 +445,28 @@ function requireOtherUser(db: DB, selfId: number, otherId: number): PublicUser {
 	return other;
 }
 
+/** Send a DM, optionally with files already stored by `receiveUpload`. */
 export function sendDirectMessage(
 	db: DB,
 	senderId: number,
 	recipientId: number,
-	body: string
+	body: string,
+	files: StoredUpload[] = []
 ): number {
 	requireOtherUser(db, senderId, recipientId);
-	const text = validateMessageBody(body);
-	return Number(
-		db.prepare('INSERT INTO direct_messages (sender_id, recipient_id, body) VALUES (?, ?, ?)').run(
-			senderId,
-			recipientId,
-			text
-		).lastInsertRowid
-	);
+	checkFileCount(files);
+	const text = validateMessageBody(body, files.length > 0);
+	return transaction(db, () => {
+		const id = Number(
+			db.prepare('INSERT INTO direct_messages (sender_id, recipient_id, body) VALUES (?, ?, ?)').run(
+				senderId,
+				recipientId,
+				text
+			).lastInsertRowid
+		);
+		insertAttachments(db, 'direct_message_id', id, files);
+		return id;
+	});
 }
 
 /** Everyone the user has exchanged DMs with, most recent first. */
@@ -488,6 +520,11 @@ export function listDirectMessages(
 		status: InviteStatus | null;
 		group_name: string | null;
 	}[];
+	const attachments = attachmentsFor(
+		db,
+		'direct_message_id',
+		rows.map((r) => r.id)
+	);
 	return {
 		other,
 		messages: rows.map((r) => ({
@@ -498,7 +535,8 @@ export function listDirectMessages(
 			invite:
 				r.invite_id !== null && r.group_id !== null
 					? { id: r.invite_id, groupId: r.group_id, groupName: r.group_name!, status: r.status! }
-					: null
+					: null,
+			attachments: attachments.get(r.id) ?? []
 		}))
 	};
 }

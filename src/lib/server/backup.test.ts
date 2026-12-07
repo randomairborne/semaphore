@@ -172,7 +172,7 @@ describe('startBackupSchedule', () => {
 		const { db, backups } = fresh();
 		const schedule = startBackupSchedule(() => db, { enabled: true, directory: backups, intervalHours: 24, keep: 3 }, quiet);
 		try {
-			await new Promise((r) => setTimeout(r, 50)); // let the startup tick finish
+			await schedule.firstRun; // the backup taken at startup
 			expect(listBackups(backups)).toHaveLength(1);
 			expect(await schedule.tick()).toBeNull(); // not due again yet
 			expect(listBackups(backups)).toHaveLength(1);
@@ -185,7 +185,7 @@ describe('startBackupSchedule', () => {
 		[1, 2, 3].forEach((n) => fake(backups, n * 1000)); // old, so a backup is due
 		const schedule = startBackupSchedule(() => db, { enabled: true, directory: backups, intervalHours: 1, keep: 2 }, quiet);
 		try {
-			await new Promise((r) => setTimeout(r, 50));
+			await schedule.firstRun;
 			const left = listBackups(backups);
 			expect(left).toHaveLength(2);
 			expect(left[0].takenAt).toBeGreaterThan(Date.now() - 60_000); // the new one survived
@@ -203,7 +203,7 @@ describe('startBackupSchedule', () => {
 			{ info: () => {}, error: (...a: unknown[]) => errors.push(a) }
 		);
 		try {
-			await new Promise((r) => setTimeout(r, 50));
+			expect(await schedule.firstRun).toBeNull();
 			expect(errors).toHaveLength(1);
 			expect(await schedule.tick()).toBeNull();
 		} finally {

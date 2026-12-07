@@ -5,7 +5,9 @@ import {
 	createGroup,
 	deleteChannel,
 	deleteGroup,
-	getAttachmentForMember,
+	getAttachmentForUser,
+	listDirectMessages,
+	sendDirectMessage,
 	getChannelForMember,
 	inviteToGroup,
 	listChannels,
@@ -125,7 +127,7 @@ describe('turning uploads off per channel', () => {
 	});
 });
 
-describe('getAttachmentForMember', () => {
+describe('getAttachmentForUser (channel files)', () => {
 	function withFile() {
 		const ctx = setup();
 		postMessage(ctx.db, ctx.bob.id, ctx.group.id, ctx.general.id, 'x', [
@@ -137,7 +139,7 @@ describe('getAttachmentForMember', () => {
 
 	it('gives group members the stored file details', () => {
 		const { db, alice, attachmentId } = withFile();
-		expect(getAttachmentForMember(db, attachmentId, alice.id)).toEqual({
+		expect(getAttachmentForUser(db, attachmentId, alice.id)).toEqual({
 			storedName: 'f'.repeat(32),
 			originalName: 'secret.pdf',
 			mimeType: 'application/octet-stream',
@@ -147,14 +149,61 @@ describe('getAttachmentForMember', () => {
 
 	it('hides files from non-members with the same 404 as a missing file', () => {
 		const { db, carol, attachmentId } = withFile();
-		expect(() => getAttachmentForMember(db, attachmentId, carol.id)).toThrow(status(404));
-		expect(() => getAttachmentForMember(db, 99999, carol.id)).toThrow(status(404));
+		expect(() => getAttachmentForUser(db, attachmentId, carol.id)).toThrow(status(404));
+		expect(() => getAttachmentForUser(db, 99999, carol.id)).toThrow(status(404));
 	});
 
 	it('stops serving a removed member', () => {
 		const { db, alice, bob, group, attachmentId } = withFile();
 		removeMember(db, alice.id, group.id, bob.id);
-		expect(() => getAttachmentForMember(db, attachmentId, bob.id)).toThrow(status(404));
+		expect(() => getAttachmentForUser(db, attachmentId, bob.id)).toThrow(status(404));
+	});
+});
+
+describe('files in direct messages', () => {
+	it('attaches files to a DM, listing them for both people', () => {
+		const { db, alice, carol } = setup();
+		sendDirectMessage(db, alice.id, carol.id, 'see attached', [
+			upload({ originalName: 'photo.jpg', mimeType: 'image/jpeg', size: 300 })
+		]);
+		for (const viewer of [alice, carol]) {
+			const other = viewer === alice ? carol : alice;
+			const [dm] = listDirectMessages(db, viewer.id, other.id).messages;
+			expect(dm.attachments.map(({ name, size, isImage }) => ({ name, size, isImage }))).toEqual([
+				{ name: 'photo.jpg', size: 300, isImage: true }
+			]);
+		}
+	});
+
+	it('allows a DM that is only a file, but not an empty one', () => {
+		const { db, alice, carol } = setup();
+		expect(() => sendDirectMessage(db, alice.id, carol.id, '', [upload()])).not.toThrow();
+		expect(() => sendDirectMessage(db, alice.id, carol.id, '  ')).toThrow(status(400));
+	});
+
+	it(`caps a DM at ${MAX_ATTACHMENTS_PER_MESSAGE} files`, () => {
+		const { db, alice, carol } = setup();
+		const files = Array.from({ length: MAX_ATTACHMENTS_PER_MESSAGE + 1 }, () => upload());
+		expect(() => sendDirectMessage(db, alice.id, carol.id, 'x', files)).toThrow(status(400));
+	});
+
+	it('serves DM files to the two people in the conversation only', () => {
+		const { db, alice, bob, carol } = setup();
+		sendDirectMessage(db, alice.id, carol.id, 'x', [upload({ storedName: 'd'.repeat(32), originalName: 'private.txt' })]);
+		const [dm] = listDirectMessages(db, alice.id, carol.id).messages;
+		const id = dm.attachments[0].id;
+		expect(getAttachmentForUser(db, id, alice.id).originalName).toBe('private.txt');
+		expect(getAttachmentForUser(db, id, carol.id).storedName).toBe('d'.repeat(32));
+		// Bob shares a group with Alice, but wasn't in this conversation.
+		expect(() => getAttachmentForUser(db, id, bob.id)).toThrow(status(404));
+	});
+
+	it('keeps DM files separate from channel files', () => {
+		const { db, alice, bob, carol, group, general } = setup();
+		postMessage(db, bob.id, group.id, general.id, 'channel file', [upload({ originalName: 'team.txt' })]);
+		sendDirectMessage(db, alice.id, carol.id, 'dm file', [upload({ originalName: 'dm.txt' })]);
+		expect(listMessages(db, group.id, general.id, bob.id)[0].attachments.map((a) => a.name)).toEqual(['team.txt']);
+		expect(listDirectMessages(db, alice.id, carol.id).messages[0].attachments.map((a) => a.name)).toEqual(['dm.txt']);
 	});
 });
 

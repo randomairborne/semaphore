@@ -11,7 +11,7 @@ Semaphore is self-hosted team chat, meant to run on your own servers. There is n
 - Any group member can **invite** another user by handle. The invite arrives as a **direct message** that the invitee can accept or decline.
 - Any member can create a shareable **invite link** (`/invite/<token>`). The creator picks an expiry (30 minutes to 30 days, or never) and a use limit (1 to 100, or unlimited). The defaults are 7 days and unlimited. A link can be revoked by its creator or the group creator. A visitor without an account is asked to sign up and lands in the group afterwards. A logged-in visitor is joined automatically.
 - The group creator can **remove members**. This also revokes the invite links that person made for the group. It is not a ban, so they can be invited back.
-- **Images and files** can be attached to channel messages (up to 10 per message). Files are limited to `[uploads] max_file_size_mb`, and the browser checks the size before uploading. Images are shown inline; other files are download links. Group creators can switch uploads off per channel from the channel header. See [Uploads](#uploads).
+- **Images and files** can be attached to channel messages and direct messages (up to 10 per message). Uploads stream straight to disk, so even large files don't use much memory. Files are limited to `[uploads] max_file_size_mb`, and the browser checks the size before uploading. Images are shown inline; other files are download links. Group creators can switch uploads off per channel from the channel header. If sending fails, a popup says why, and the message and its files stay so you can fix it and resend. See [Uploads](#uploads).
 - **@mentions** of group members are highlighted. The mentioned person gets a browser notification (Notification API) if they allowed it, either from the top-bar prompt or under Settings.
 - New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
 
@@ -85,13 +85,14 @@ Backups use SQLite's own Online Backup API (through `node:sqlite`'s `backup()`).
 
 ## Uploads
 
+- **Streaming:** uploads are parsed as they arrive (`src/lib/server/multipart.ts`, using busboy). Each file is piped straight to disk, so memory use stays flat whatever the file size: receiving a 500 MB file raised the server's memory by about 70 MB in testing. Whether files are allowed in that conversation is decided before any byte is stored. If any file in a message is refused, every file from that request is deleted.
 - **Storage:** files are stored in `[uploads] directory` under random 32-character names. The name the uploader used is only kept in the database, never used on disk. Each file is written as `.partial`, then renamed once complete.
-- **Who can open them:** files are served at `/files/<id>`, and only to members of the group they were posted in. Everyone else gets the same 404 as for a file that doesn't exist, and removed members lose access too.
+- **Who can open them:** files are served at `/files/<id>`. Channel files go only to members of the group they were posted in, and DM files only to the two people in that conversation. Everyone else gets the same 404 as for a file that doesn't exist, and removed group members lose access too.
 - **Images vs. downloads:** whether a file is shown inline is decided from its bytes (PNG, JPEG, GIF, WebP, AVIF), never from its name or the browser's claim. Everything else, including SVG and HTML, is served as `application/octet-stream` with `Content-Disposition: attachment`. Every response also sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, so an uploaded file can't run scripts in Semaphore's pages.
-- **Size limit:** files are capped by `max_file_size_mb`. The server's request-size limit is set to match, so oversized uploads are cut off before they're read.
+- **Size limit:** each file is capped by `max_file_size_mb` while it streams, so at most that much is ever written for it. A whole request is also capped at 10 × that, plus 1 MB. Either way the sender gets "Files can be at most … MB."
 - **Cleanup:** deleting a channel or group deletes its files. At startup, Semaphore also removes files no message refers to (left by crashes or interrupted uploads) once they're over an hour old. It only touches files that match its naming pattern.
-- **Turning uploads off:** with `enabled = false`, nobody can upload, but existing files are still served. Group creators can also turn uploads off for a single channel; files already posted there stay.
-- **Not supported:** uploads in direct messages.
+- **Turning uploads off:** with `enabled = false`, nobody can upload, but existing files are still served. Group creators can also turn uploads off for a single channel; files already posted there stay. DMs follow the server-wide setting only.
+- **Errors:** with JavaScript on, every send failure becomes a popup: files that are too large, too many or empty (caught before uploading), refusals, oversized requests and lost connections. The message and its files stay in place. Without JavaScript, the error is shown under the message box.
 
 ## Docker
 
@@ -126,7 +127,9 @@ docker run -d --name semaphore -p 3000:3000 \
 | `src/routes/api/mentions/+server.ts` | JSON endpoint the page polls for new mentions |
 | `src/lib/server/routing.ts` | Access policy: which paths need login, and where to go after login |
 | `src/lib/server/config.ts` | Loads and validates `config.toml` |
-| `src/lib/server/uploads.ts`, `src/lib/files.ts` | Saving, sniffing, serving and cleaning up uploaded files; shared size limits |
+| `src/lib/server/multipart.ts` | Streams uploaded files from a request straight to disk |
+| `src/lib/server/uploads.ts`, `src/lib/files.ts` | Sniffing, serving and cleaning up uploaded files; shared size limits |
+| `src/lib/toasts.ts`, `src/lib/components/Toasts.svelte` | Popup error notifications |
 | `src/routes/files/[id]/+server.ts` | Serves an attachment to members of its group |
 | `src/lib/server/login.ts`, `src/lib/server/rate-limit.ts` | Login attempts and their per-email / per-IP rate limits |
 | `src/lib/server/backup.ts`, `scripts/backup.ts` | Scheduled and on-demand SQLite backups |

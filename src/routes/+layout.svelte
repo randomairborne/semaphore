@@ -9,6 +9,7 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import { runBy } from '#lib/about.ts';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
+	import Toasts from '#lib/components/Toasts.svelte';
 	import {
 		notificationPermission,
 		requestNotificationPermission,
@@ -123,3 +124,4 @@
 {:else}
 	{@render children()}
 {/if}
+<Toasts />

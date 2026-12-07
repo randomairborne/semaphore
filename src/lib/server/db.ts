@@ -171,6 +171,29 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 				created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
 			);
 			CREATE INDEX attachments_by_message ON attachments (message_id);
+		`),
+
+	// 4: attachments can also belong to a direct message. Exactly one of message_id and
+	//    direct_message_id is set. (Rebuilt, as SQLite can't relax NOT NULL in place.)
+	(db) =>
+		db.exec(`
+			CREATE TABLE attachments_v4 (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+				direct_message_id INTEGER REFERENCES direct_messages(id) ON DELETE CASCADE,
+				stored_name TEXT NOT NULL UNIQUE,
+				original_name TEXT NOT NULL,
+				mime_type TEXT NOT NULL,
+				size INTEGER NOT NULL,
+				created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+				CHECK ((message_id IS NULL) <> (direct_message_id IS NULL))
+			);
+			INSERT INTO attachments_v4 (id, message_id, stored_name, original_name, mime_type, size, created_at)
+				SELECT id, message_id, stored_name, original_name, mime_type, size, created_at FROM attachments;
+			DROP TABLE attachments;
+			ALTER TABLE attachments_v4 RENAME TO attachments;
+			CREATE INDEX attachments_by_message ON attachments (message_id);
+			CREATE INDEX attachments_by_direct_message ON attachments (direct_message_id);
 		`)
 ];
 

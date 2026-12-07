@@ -128,6 +128,7 @@ describe('migrations', () => {
 		expect(columns(db, 'attachments').map((c) => c.name)).toEqual([
 			'id',
 			'message_id',
+			'direct_message_id',
 			'stored_name',
 			'original_name',
 			'mime_type',
@@ -149,6 +150,35 @@ describe('migrations', () => {
 		`);
 		migrate(db);
 		expect(db.prepare('SELECT uploads_enabled FROM channels').get()).toEqual({ uploads_enabled: 1 });
+	});
+
+	it('keeps channel attachments through migration 4, and requires exactly one owner', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		for (const m of MIGRATIONS.slice(0, 3)) m(db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			INSERT INTO groups (id, name, owner_id) VALUES (1, 'G', 1);
+			INSERT INTO channels (id, group_id, name) VALUES (1, 1, 'general');
+			INSERT INTO messages (id, channel_id, user_id, body) VALUES (1, 1, 1, '');
+			INSERT INTO attachments (id, message_id, stored_name, original_name, mime_type, size)
+				VALUES (5, 1, 'abc', 'kept.txt', 'application/octet-stream', 3);
+			PRAGMA user_version = 3;
+		`);
+		migrate(db);
+		expect(db.prepare('SELECT id, message_id, direct_message_id, original_name FROM attachments').all()).toEqual([
+			{ id: 5, message_id: 1, direct_message_id: null, original_name: 'kept.txt' }
+		]);
+		const insert = (messageId: number | null, dmId: number | null) =>
+			db
+				.prepare(
+					"INSERT INTO attachments (message_id, direct_message_id, stored_name, original_name, mime_type, size) VALUES (?, ?, hex(randomblob(16)), 'x', 'x', 1)"
+				)
+				.run(messageId, dmId);
+		expect(() => insert(null, null)).toThrow(/CHECK constraint/);
+		db.exec("INSERT INTO direct_messages (id, sender_id, recipient_id, body) VALUES (1, 1, 1, 'hi')");
+		expect(() => insert(1, 1)).toThrow(/CHECK constraint/);
+		expect(Number(insert(null, 1).lastInsertRowid)).toBe(6); // ids continue past the copied rows
 	});
 
 	it('upgrades a pre-versioning (v0) database without losing data', () => {

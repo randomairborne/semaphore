@@ -1,18 +1,16 @@
-import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DB } from './db';
-import { ChatError } from './types';
 import { tooLargeMessage } from '../files';
 
 /**
  * Uploaded files live in one folder, each under a random 32-hex-character name: what the
- * uploader called the file never touches the filesystem. Their metadata is in the
- * `attachments` table, and they're only ever served through /files/<id> to group members.
+ * uploader called the file never touches the filesystem. They're received by
+ * multipart.ts (streamed to disk), recorded in the `attachments` table, and only ever
+ * served through /files/<id> to people allowed to see them.
  */
 
-/** A saved upload, ready to attach to a message. */
+/** A stored upload, ready to attach to a message. */
 export interface StoredUpload {
 	storedName: string;
 	originalName: string;
@@ -65,37 +63,6 @@ export function sanitizeFileName(name: string): string {
 }
 
 export { tooLargeMessage };
-
-/**
- * Validate and write an uploaded file into `dir` under a fresh random name. It's written as
- * `<name>.partial` and renamed when complete, so a crash never leaves a half file under a
- * real name. Returns what to record in the attachments table.
- */
-export async function saveUpload(
-	dir: string,
-	file: { name: string; bytes: Uint8Array },
-	maxBytes: number
-): Promise<StoredUpload> {
-	if (file.bytes.byteLength === 0) throw new ChatError(400, 'That file is empty.');
-	if (file.bytes.byteLength > maxBytes) throw new ChatError(413, tooLargeMessage(maxBytes));
-	mkdirSync(dir, { recursive: true });
-	const storedName = randomBytes(16).toString('hex');
-	const finalPath = join(dir, storedName);
-	const partialPath = finalPath + PARTIAL_SUFFIX;
-	try {
-		await writeFile(partialPath, file.bytes, { flag: 'wx', mode: 0o640 });
-		renameSync(partialPath, finalPath);
-	} catch (err) {
-		rmSync(partialPath, { force: true });
-		throw err;
-	}
-	return {
-		storedName,
-		originalName: sanitizeFileName(file.name),
-		mimeType: sniffMimeType(file.bytes),
-		size: file.bytes.byteLength
-	};
-}
 
 /** Remove stored files (e.g. after their channel or group was deleted). Missing files are fine. */
 export function removeStoredFiles(dir: string, storedNames: Iterable<string>): void {

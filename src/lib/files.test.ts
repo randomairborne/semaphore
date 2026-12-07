@@ -22,6 +22,9 @@ describe('tooLargeMessage', () => {
 		expect(tooLargeMessage(10 * MB)).toBe('Files can be at most 10 MB.');
 		expect(tooLargeMessage(2.5 * MB)).toBe('Files can be at most 2.5 MB.');
 	});
+	it('states small limits in KB rather than "0.0 MB"', () => {
+		expect(tooLargeMessage(500 * 1024)).toBe('Files can be at most 500 KB.');
+	});
 });
 
 describe('checkSelectedFiles', () => {

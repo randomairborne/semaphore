@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,10 +7,8 @@ import {
 	isInlineImage,
 	removeStoredFiles,
 	sanitizeFileName,
-	saveUpload,
 	sniffMimeType,
-	sweepOrphanUploads,
-	tooLargeMessage
+	sweepOrphanUploads
 } from './uploads';
 import { testDb } from './test-utils';
 
@@ -68,52 +66,6 @@ describe('sanitizeFileName', () => {
 		const out = sanitizeFileName(`${'x'.repeat(300)}.jpeg`);
 		expect(out).toHaveLength(120);
 		expect(out.endsWith('.jpeg')).toBe(true);
-	});
-});
-
-describe('saveUpload', () => {
-	it('stores the bytes under a random name, recording the sanitized name and sniffed type', async () => {
-		const d = tempDir();
-		const saved = await saveUpload(d, { name: '../evil/cat.png', bytes: PNG }, 1024);
-		expect(saved).toMatchObject({ originalName: 'cat.png', mimeType: 'image/png', size: PNG.byteLength });
-		expect(saved.storedName).toMatch(/^[0-9a-f]{32}$/);
-		expect(readdirSync(d)).toEqual([saved.storedName]); // no .partial left, no user-chosen name
-		expect(new Uint8Array(readFileSync(join(d, saved.storedName)))).toEqual(PNG);
-	});
-	it('gives every upload its own name', async () => {
-		const d = tempDir();
-		const a = await saveUpload(d, { name: 'same.txt', bytes: text('a') }, 1024);
-		const b = await saveUpload(d, { name: 'same.txt', bytes: text('b') }, 1024);
-		expect(a.storedName).not.toBe(b.storedName);
-	});
-	it('rejects files over the limit with 413, writing nothing', async () => {
-		const d = tempDir();
-		await expect(saveUpload(d, { name: 'big.bin', bytes: new Uint8Array(1025) }, 1024)).rejects.toMatchObject({
-			status: 413
-		});
-		expect(readdirSync(d)).toEqual([]);
-	});
-	it('accepts a file exactly at the limit', async () => {
-		const d = tempDir();
-		await expect(saveUpload(d, { name: 'ok.bin', bytes: new Uint8Array(1024) }, 1024)).resolves.toBeDefined();
-	});
-	it('rejects empty files', async () => {
-		const d = tempDir();
-		await expect(saveUpload(d, { name: 'empty', bytes: new Uint8Array(0) }, 1024)).rejects.toMatchObject({
-			status: 400
-		});
-	});
-	it('creates the uploads folder if needed', async () => {
-		const d = join(tempDir(), 'nested', 'uploads');
-		await saveUpload(d, { name: 'x.txt', bytes: text('x') }, 1024);
-		expect(readdirSync(d)).toHaveLength(1);
-	});
-});
-
-describe('tooLargeMessage', () => {
-	it('states the limit in MB', () => {
-		expect(tooLargeMessage(10 * 1024 * 1024)).toBe('Files can be at most 10 MB.');
-		expect(tooLargeMessage(2.5 * 1024 * 1024)).toBe('Files can be at most 2.5 MB.');
 	});
 });
 

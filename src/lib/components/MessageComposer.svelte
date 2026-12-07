@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { checkSelectedFiles, formatBytes } from '#lib/files.ts';
+	import { describeSendFailure } from '#lib/forms.ts';
+	import { showError } from '#lib/toasts.svelte.ts';
 
 	let {
 		placeholder = 'Message',
@@ -9,6 +11,7 @@
 		filesOffReason = null
 	}: {
 		placeholder?: string;
+		/** A server error from a submission without JavaScript (with it, errors are popups). */
 		error?: string;
 		/** Allow attaching files, up to `maxBytes` each. null hides the attach button. */
 		files?: { maxBytes: number } | null;
@@ -19,7 +22,6 @@
 	let formEl: HTMLFormElement;
 	let fileInput = $state<HTMLInputElement>();
 	let chosen = $state<{ name: string; size: number }[]>([]);
-	let fileError = $state<string | null>(null);
 	let sending = $state(false);
 
 	function onkeydown(e: KeyboardEvent) {
@@ -32,18 +34,18 @@
 	/** Check chosen files right away, so nobody waits for an upload that will be refused. */
 	function onFilesChosen() {
 		const list = [...(fileInput?.files ?? [])].map((f) => ({ name: f.name, size: f.size }));
-		fileError = files ? checkSelectedFiles(list, files.maxBytes) : null;
-		if (fileError) {
-			clearFiles(false);
+		const problem = files ? checkSelectedFiles(list, files.maxBytes) : null;
+		if (problem) {
+			showError(problem);
+			clearFiles();
 			return;
 		}
 		chosen = list;
 	}
 
-	function clearFiles(clearError = true) {
+	function clearFiles() {
 		if (fileInput) fileInput.value = '';
 		chosen = [];
-		if (clearError) fileError = null;
 	}
 </script>
 
@@ -55,11 +57,16 @@
 	class="composer"
 	use:enhance={() => {
 		sending = true;
-		fileError = null;
 		return async ({ result, update }) => {
-			await update(); // resets the form (including the file input) on success
 			sending = false;
-			if (result.type === 'success' || result.type === 'redirect') chosen = [];
+			const problem = describeSendFailure(result, files?.maxBytes);
+			if (problem) {
+				// Keep what they typed and attached, so they can fix it and send again.
+				showError(problem);
+				return;
+			}
+			await update(); // resets the form (including the file input) and refreshes messages
+			chosen = [];
 		};
 	}}
 >
@@ -106,4 +113,4 @@
 	</div>
 	<button disabled={sending}>{sending ? 'Sending…' : 'Send'}</button>
 </form>
-{#if fileError || error}<p class="error composer-error" role="alert">{fileError ?? error}</p>{/if}
+{#if error}<p class="error composer-error" role="alert">{error}</p>{/if}

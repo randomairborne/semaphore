@@ -1,21 +1,37 @@
 import { redirect } from '@sveltejs/kit';
 import { listDirectMessages, respondToInvite, sendDirectMessage } from '#lib/server/chat.ts';
 import { failFrom, formString, orError, parseId } from '#lib/server/http.ts';
-import { getDb } from '#lib/server/instance.ts';
+import { getConfig, getDb } from '#lib/server/instance.ts';
+import { receiveUpload } from '#lib/server/multipart.ts';
+import { removeStoredFiles } from '#lib/server/uploads.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, locals }) => {
 	const otherId = parseId(params.userId);
-	return orError(() => listDirectMessages(getDb(), locals.user!.id, otherId));
+	const { uploads } = getConfig();
+	return {
+		...orError(() => listDirectMessages(getDb(), locals.user!.id, otherId)),
+		uploads: { serverEnabled: uploads.enabled, maxFileBytes: uploads.maxFileBytes }
+	};
 };
 
 export const actions: Actions = {
 	send: async ({ request, params, locals }) => {
-		const body = formString(await request.formData(), 'body');
+		const { uploads } = getConfig();
+		let stored: string[] = [];
 		try {
-			sendDirectMessage(getDb(), locals.user!.id, parseId(params.userId), body);
+			const recipientId = parseId(params.userId);
+			const { fields, files } = await receiveUpload(request, {
+				dir: uploads.directory,
+				maxFileBytes: uploads.maxFileBytes,
+				filesRefused: uploads.enabled ? null : 'File uploads are turned off on this server.'
+			});
+			stored = files.map((f) => f.storedName);
+			sendDirectMessage(getDb(), locals.user!.id, recipientId, fields.body ?? '', files);
 		} catch (err) {
-			return failFrom(err);
+			// Don't leave files on disk for a message that was never sent.
+			removeStoredFiles(uploads.directory, stored);
+			return failFrom(err, { action: 'send' });
 		}
 	},
 	respond: async ({ request, locals }) => {
@@ -25,7 +41,7 @@ export const actions: Actions = {
 		try {
 			groupId = respondToInvite(getDb(), locals.user!.id, Number(formString(data, 'inviteId')), accept);
 		} catch (err) {
-			return failFrom(err);
+			return failFrom(err, { action: 'respond' });
 		}
 		if (accept) redirect(303, `/groups/${groupId}`);
 	}

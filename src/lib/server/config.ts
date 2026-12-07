@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, TomlError } from 'smol-toml';
+import { MAX_FILES_PER_MESSAGE } from '../files.ts';
 
 // Kept free of extensionless relative imports so `node server.ts` and `node scripts/backup.ts`
 // can load it directly.
@@ -67,7 +68,7 @@ export const DEFAULTS = {
 	uploads: { enabled: true, directory: 'uploads', max_file_size_mb: 10 }
 } as const;
 
-/** Upper bound for uploads.max_file_size_mb: files are held in memory while uploading. */
+/** Upper bound for uploads.max_file_size_mb (files stream to disk, so this is about disk and bandwidth). */
 export const MAX_UPLOAD_LIMIT_MB = 1024;
 const MB = 1024 * 1024;
 
@@ -275,9 +276,10 @@ export function adapterEnvironment(config: Pick<Config, 'server' | 'uploads'>): 
 		ORIGIN: server.origin ?? undefined,
 		ADDRESS_HEADER: server.addressHeader ?? undefined,
 		XFF_DEPTH: String(server.xffDepth),
-		// Largest request body accepted: room for the biggest allowed file plus the rest of the
-		// form when uploads are on, otherwise the adapter's own default.
-		BODY_SIZE_LIMIT: uploads.enabled ? String(uploads.maxFileBytes + MB) : '512K',
+		// Hard cap on a whole request: a message with the most files at the largest size, plus
+		// the rest of the form. (Each file's own limit is enforced while it streams.) With
+		// uploads off, the adapter's small default.
+		BODY_SIZE_LIMIT: uploads.enabled ? String(uploads.maxFileBytes * MAX_FILES_PER_MESSAGE + MB) : '512K',
 		// Unused: `origin` covers these. Cleared so they can't be set behind config.toml's back.
 		PROTOCOL_HEADER: undefined,
 		HOST_HEADER: undefined,

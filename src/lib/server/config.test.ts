@@ -187,7 +187,7 @@ describe('adapterEnvironment', () => {
 			ORIGIN: 'https://chat.example.com',
 			ADDRESS_HEADER: 'X-Forwarded-For',
 			XFF_DEPTH: '2',
-			BODY_SIZE_LIMIT: String(6 * 1024 * 1024), // 5 MB file + 1 MB for the rest of the form
+			BODY_SIZE_LIMIT: String(51 * 1024 * 1024), // 10 files × 5 MB + 1 MB for the rest of the form
 			PROTOCOL_HEADER: undefined,
 			HOST_HEADER: undefined,
 			PORT_HEADER: undefined,
