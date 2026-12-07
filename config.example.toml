@@ -1,10 +1,34 @@
-# Semaphore configuration.
+# Semaphore configuration. All settings live in this file; Semaphore reads no
+# environment variables.
 #
-# Copy this file to config.toml and edit it. Semaphore reads ./config.toml by default;
-# set SEMAPHORE_CONFIG=/path/to/config.toml to use a different file. If no config file
-# exists, the defaults shown here are used.
+# Copy this file to config.toml and edit it. Semaphore uses, in order:
+#   1. the file given with --config (node server.ts --config /path/to/config.toml)
+#   2. ./config.toml
+#   3. /etc/semaphore/config.toml
+# If none exists, the defaults shown here are used.
 #
 # Relative paths are resolved against the folder this file is in.
+
+[organization]
+# The company that runs this Semaphore server. When set, it's shown on the landing,
+# login and signup pages and in the app's top bar.
+# name = "Acme Corp"
+
+[server]
+# Interface and port to listen on.
+host = "0.0.0.0"
+port = 3000
+
+# The public URL people use to reach Semaphore. Set this in production: it's used to
+# reject cross-site form submissions, and must match what browsers see (e.g. https://
+# when a TLS-terminating proxy is in front).
+# origin = "https://chat.example.internal"
+
+# Behind a reverse proxy, every request appears to come from the proxy. Name the header
+# your proxy puts the real client IP in, so per-IP login limits work, and how many
+# proxies are in front of Semaphore.
+# address_header = "X-Forwarded-For"
+xff_depth = 1
 
 [database]
 # The SQLite database file. Created on first start.
@@ -32,5 +56,5 @@ max_failures_per_account = 5
 
 # Failed logins allowed from one client IP (across all accounts) before it is locked out
 # the same way. Behind a reverse proxy, every request comes from the proxy's IP unless
-# you set ADDRESS_HEADER (and XFF_DEPTH); see the README. 0 turns this limit off.
+# you set [server] address_header; if you can't, set this to 0. 0 turns this limit off.
 max_failures_per_address = 30

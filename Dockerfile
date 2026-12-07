@@ -20,14 +20,13 @@ RUN npm run build \
 FROM node:${NODE_VERSION}-alpine
 WORKDIR /app
 
-ENV NODE_ENV=production \
-	HOST=0.0.0.0 \
-	PORT=3000 \
-	SEMAPHORE_CONFIG=/etc/semaphore/config.toml
+# No ENV: everything is configured in config.toml. The image's default config is at
+# /etc/semaphore/config.toml (found automatically); mount your own file there to change it.
 
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
+COPY --from=build /app/server.ts ./
 # `npm run backup` (or `node scripts/backup.ts`) for on-demand backups inside the container.
 COPY --from=build /app/scripts/backup.ts ./scripts/
 COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts ./src/lib/server/
@@ -39,7 +38,8 @@ USER node
 VOLUME ["/data", "/backups"]
 EXPOSE 3000
 
+# Assumes [server] port = 3000 (the default); adjust if you change it in your config.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
 	CMD wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
 
-CMD ["node", "build"]
+CMD ["node", "server.ts"]

@@ -9,6 +9,22 @@ export interface Point {
 
 export const TAGLINE = 'Team chat that stays inside your company.';
 
+// Wording that changes when config.toml's [organization] name is set.
+
+/** Small heading above the landing page title. */
+export const eyebrow = (organization: string | null) =>
+	organization ? `${organization} · Self-hosted team chat` : 'Self-hosted team chat';
+
+/** Who runs this instance, for the landing page and sign-in pages; null if not configured. */
+export const runBy = (organization: string | null) =>
+	organization ? `This Semaphore server is run by ${organization}.` : null;
+
+/** The landing page footer. */
+export const footer = (organization: string | null) =>
+	organization
+		? `This Semaphore server is run by ${organization}. Semaphore is self-hosted only; there is no cloud version.`
+		: "Semaphore is self-hosted only. There is no cloud version, so if you're using Semaphore, someone in your organization runs it.";
+
 export const INTRO =
 	'Semaphore is a chat server you run yourself, on your own hardware and behind your own firewall. ' +
 	"There is no Semaphore cloud and no hosted version: your conversations and your people's accounts " +
@@ -86,7 +102,7 @@ export const RUN_RECIPES: RunRecipe[] = [
 	{
 		caption: 'With Docker (images for x86-64 and ARM64)',
 		code: `docker run -d --name semaphore -p 3000:3000 \\
-  -e ORIGIN=https://chat.example.internal \\
+  -v ./config.toml:/etc/semaphore/config.toml:ro \\
   -v semaphore-data:/data \\
   -v /mnt/backups/semaphore:/backups \\
   ghcr.io/randomairborne/semaphore:latest`
@@ -94,7 +110,7 @@ export const RUN_RECIPES: RunRecipe[] = [
 	{
 		caption: 'Or from source, with Node.js',
 		code: `npm ci && npm run build
-cp config.example.toml config.toml   # set paths and backups
-ORIGIN=https://chat.example.internal node build`
+cp config.example.toml config.toml   # set origin, paths, backups
+node server.ts`
 	}
 ];

@@ -21,15 +21,30 @@ npm install
 npm run dev        # dev server
 npm test           # unit tests (vitest, in-memory SQLite)
 npm run check      # svelte-check / TypeScript
-npm run build && ORIGIN=http://localhost:3000 npm start
+npm run build && npm start   # production server: node server.ts
 npm run backup     # take a backup now (safe while the server runs)
 ```
 
 ## Configuration: `config.toml`
 
-Semaphore reads `./config.toml`, or the file named by `SEMAPHORE_CONFIG`. Copy `config.example.toml` to get started; it documents every option. Without a config file the defaults are used. Unknown keys are an error, so typos don't go unnoticed. Relative paths resolve against the folder the config file is in.
+**All configuration lives in `config.toml`. Semaphore reads no environment variables.** Semaphore uses, in order:
+1. the file given with `--config` (`node server.ts --config /path/to/config.toml`, or `npm run backup -- --config …`). It must exist.
+2. `./config.toml`
+3. `/etc/semaphore/config.toml`
+
+Without a config file the defaults are used. Copy `config.example.toml` to get started; it documents every option. Unknown keys are an error, so typos don't go unnoticed. Relative paths resolve against the folder the config file is in.
 
 ```toml
+[organization]
+name = "Acme Corp"        # optional: shows which company runs this server
+
+[server]
+host = "0.0.0.0"
+port = 3000
+origin = "https://chat.example.internal"   # set in production
+address_header = "X-Forwarded-For"         # behind a reverse proxy
+xff_depth = 1
+
 [database]
 path = "data/chat.db"
 
@@ -38,17 +53,17 @@ enabled = true
 directory = "backups"   # put this on separate storage
 interval_hours = 24     # back up when the newest backup is this old
 keep = 14               # newest backups to keep; 0 keeps all
+
+[login]
+max_failures_per_account = 5
+max_failures_per_address = 30
 ```
 
-`ORIGIN` (the public URL, e.g. `https://chat.example.internal`) must also be set in production. SvelteKit uses it to reject cross-site form posts.
+- **`[organization] name`** marks the instance as run by one company. The name appears in the app's top bar, on the landing page ("This Semaphore server is run by Acme Corp."), and on the login, signup and invite pages.
+- **`[server] origin`** is the public URL, and should be set in production. SvelteKit uses it to reject cross-site form posts, so it must match what browsers see (`https://` when a TLS proxy is in front).
+- **Behind a reverse proxy**, Semaphore sees every request as coming from the proxy, so the per-IP login limit would count the whole company as one client. Set `address_header` to the header your proxy puts the real client IP in, and `xff_depth` to the number of proxies. If you can't, set `max_failures_per_address = 0` under `[login]`. The per-email limit still protects every account.
 
-**Behind a reverse proxy**, Semaphore sees every request as coming from the proxy, so the per-IP login limit would count the whole company as one client. Have the proxy send the real address and tell Semaphore which header to trust:
-
-```sh
-ADDRESS_HEADER=X-Forwarded-For XFF_DEPTH=1   # one proxy in front of Semaphore
-```
-
-If you can't, set `max_failures_per_address = 0` under `[login]`. The per-email limit still protects every account.
+`server.ts` is the production entry point. It loads the config and passes `[server]` to SvelteKit's Node adapter, which only accepts those settings through the process environment. Any stray variables of those names are overwritten or cleared, so `config.toml` always wins. Under `npm run dev`, Vite chooses the port and `[server]` is ignored.
 
 ## Backups
 
@@ -66,16 +81,17 @@ Every push to `main` publishes `ghcr.io/randomairborne/semaphore:latest` for `li
 
 ```sh
 docker run -d --name semaphore -p 3000:3000 \
-  -e ORIGIN=https://chat.example.internal \
+  -v ./config.toml:/etc/semaphore/config.toml:ro \
   -v semaphore-data:/data \
   -v /mnt/backups/semaphore:/backups \
   ghcr.io/randomairborne/semaphore:latest
 ```
 
-- The database is in the `/data` volume and backups go to `/backups`. The image's settings are in `docker/config.toml`. Mount your own file at `/etc/semaphore/config.toml` to change them.
+- The image is configured only through its config file. Its default is `docker/config.toml`. Mount your own at `/etc/semaphore/config.toml`, keeping `[database] path` under `/data`, `[backup] directory` at `/backups`, and `[server]` on port 3000 (which the health check uses).
+- The database is in the `/data` volume and backups go to `/backups`.
 - The container runs as the unprivileged `node` user, so host folders mounted at `/data` or `/backups` must be writable by UID 1000.
 - Take a backup on demand with `docker exec semaphore npm run backup`.
-- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Pass `-e ADDRESS_HEADER=X-Forwarded-For -e XFF_DEPTH=1` so per-IP login limits see real client addresses (see above).
+- Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Set `[server] origin` and `address_header` in your config (see above).
 
 ## Layout
 
@@ -93,6 +109,7 @@ docker run -d --name semaphore -p 3000:3000 \
 | `src/lib/server/config.ts` | Loads and validates `config.toml` |
 | `src/lib/server/login.ts`, `src/lib/server/rate-limit.ts` | Login attempts and their per-email / per-IP rate limits |
 | `src/lib/server/backup.ts`, `scripts/backup.ts` | Scheduled and on-demand SQLite backups |
+| `server.ts` | Production entry point: loads `config.toml` (`--config`), configures the Node adapter, starts it |
 | `src/hooks.server.ts` | Startup (`init`: open DB, start backups), then session lookup and `routing.ts` on each request |
 | `src/routes/` | `login`, `register`, `groups/[groupId]/channels/[channelId]`, `dm/[userId]` |
 

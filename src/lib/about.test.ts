@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES } from './about';
+import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES, eyebrow, footer, runBy } from './about';
 import { readFileSync } from 'node:fs';
 
 describe('landing page copy', () => {
@@ -15,6 +15,14 @@ describe('landing page copy', () => {
 	it('does not claim encryption Semaphore does not provide', () => {
 		const all = JSON.stringify([INTRO, PRIVACY, FEATURES]);
 		expect(all).not.toMatch(/end-to-end|encrypted at rest|zero-knowledge/i);
+	});
+	it('says who runs the server only when an organization is configured', () => {
+		expect(eyebrow(null)).toBe('Self-hosted team chat');
+		expect(eyebrow('Acme Corp')).toBe('Acme Corp · Self-hosted team chat');
+		expect(runBy(null)).toBeNull();
+		expect(runBy('Acme Corp')).toBe('This Semaphore server is run by Acme Corp.');
+		expect(footer(null)).toMatch(/someone in your organization runs it/);
+		expect(footer('Acme Corp')).toMatch(/^This Semaphore server is run by Acme Corp\. .*no cloud version/);
 	});
 	it('names the password hash the code actually uses', () => {
 		const credentials = PRIVACY.find((p) => p.title === 'Careful with credentials')!;
@@ -32,7 +40,20 @@ describe('landing page copy', () => {
 			expect(containerConfig).toContain(`"${volume}`);
 		}
 		expect(dockerfile).toMatch(/EXPOSE 3000/);
+		expect(docker.code).toContain(':/etc/semaphore/config.toml');
+		expect(dockerfile).toMatch(/CMD \["node", "server\.ts"\]/);
 		expect(source.code).toContain('cp config.example.toml config.toml');
-		expect(source.code).toContain('node build');
+		expect(source.code).toContain('node server.ts');
+	});
+	it('never tells admins to configure Semaphore with environment variables', () => {
+		const docs = [
+			...RUN_RECIPES.map((r) => r.code),
+			readFileSync('README.md', 'utf8'),
+			readFileSync('config.example.toml', 'utf8'),
+			readFileSync('docker/config.toml', 'utf8')
+		].join('\n');
+		expect(docs).not.toMatch(/(^|\s)-e\s|--env\b/m); // docker run -e / --env
+		expect(docs).not.toMatch(/\b(ORIGIN|ADDRESS_HEADER|XFF_DEPTH|SEMAPHORE_CONFIG|DATABASE_PATH|PORT|HOST)=/);
+		expect(readFileSync('Dockerfile', 'utf8')).not.toMatch(/^\s*ENV\s/m);
 	});
 });

@@ -110,7 +110,11 @@ button.icon:hover { color: var(--error); }
 :root { --signal: #f5a524; }
 .brand { display: flex; align-items: center; gap: 0.5rem; color: white; font-weight: 650; letter-spacing: 0.01em; padding-right: 1rem; margin-right: 0.25rem; border-right: 1px solid #343a4d; }
 .brand span { font-size: 1.05rem; }
+/* The company running this instance ([organization] name), beside the wordmark. */
+.brand .brand-org { font-size: 0.85rem; font-weight: 500; color: var(--topbar-fg); padding-left: 0.6rem; margin-left: 0.1rem; border-left: 1px solid #3a4052; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }
 .auth-brand { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1.25rem; color: var(--topbar); font-weight: 700; font-size: 1.4rem; }
+.run-by { margin: -0.75rem 0 1.25rem; font-size: 0.9rem; color: var(--muted); }
+.run-by-banner { display: inline-block; margin: -0.5rem 0 1.5rem; padding: 0.45rem 0.8rem; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); font-weight: 600; color: #3b3f4a; }
 .auth small { font-size: 0.78rem; }
 .who { color: white; font-size: 0.9rem; padding: 0.3rem 0.5rem; border-radius: 6px; }
 .who:hover, .who.active { background: #343a4d; }

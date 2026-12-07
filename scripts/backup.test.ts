@@ -7,12 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { listBackups } from '../src/lib/server/backup';
 import { openDb } from '../src/lib/server/db';
 
-/** Runs the real script with plain `node`, exactly as `npm run backup` does. */
+/** Runs the real script with plain `node`, exactly as `npm run backup -- --config <path>` does. */
 const run = (configPath: string) =>
-	spawnSync(process.execPath, ['scripts/backup.ts'], {
-		env: { ...process.env, SEMAPHORE_CONFIG: configPath },
-		encoding: 'utf8'
-	});
+	spawnSync(process.execPath, ['scripts/backup.ts', '--config', configPath], { encoding: 'utf8' });
 
 let dir: string | undefined;
 afterEach(() => {
@@ -56,6 +53,13 @@ describe('npm run backup', () => {
 		const result = run(config);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toMatch(/No database at .*live\.db/);
+	});
+
+	it('fails clearly when --config names a file that does not exist', () => {
+		const { root } = setup();
+		const result = run(join(root, 'missing.toml'));
+		expect(result.status).toBe(1);
+		expect(result.stderr).toMatch(/missing\.toml: file not found/);
 	});
 
 	it('fails clearly on an invalid config', () => {

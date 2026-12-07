@@ -14,7 +14,7 @@
 </svelte:head>
 
 {#if !data.user}
-	<Landing />
+	<Landing organization={data.organization} />
 {:else}
 	<main class="padded">
 		<h1>Welcome, {data.user.displayName}</h1>

@@ -1,7 +1,10 @@
 <script lang="ts">
 	import Logo from './Logo.svelte';
 	import PointList from './PointList.svelte';
-	import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES, TAGLINE } from '#lib/about.ts';
+	import { DEPLOYMENT, FEATURES, INTRO, PRIVACY, RUN_RECIPES, TAGLINE, eyebrow, footer, runBy } from '#lib/about.ts';
+
+	/** config.toml's [organization] name, if this instance is run by a named company. */
+	let { organization = null }: { organization?: string | null } = $props();
 </script>
 
 <div class="landing">
@@ -15,9 +18,10 @@
 
 	<section class="hero">
 		<div>
-			<p class="eyebrow">Self-hosted team chat</p>
+			<p class="eyebrow">{eyebrow(organization)}</p>
 			<h1>{TAGLINE}</h1>
 			<p class="lede">{INTRO}</p>
+			{#if organization}<p class="run-by-banner">{runBy(organization)}</p>{/if}
 			<div class="cta">
 				<a href="/register" class="button">Create an account</a>
 				<a href="/login" class="button ghost">Log in</a>
@@ -55,9 +59,6 @@
 
 	<footer class="landing-footer">
 		<Logo size={20} title={null} />
-		<p>
-			Semaphore is self-hosted only. There is no cloud version, so if you're using Semaphore, someone in your
-			organization runs it.
-		</p>
+		<p>{footer(organization)}</p>
 	</footer>
 </div>

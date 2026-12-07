@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { HANDLE_INPUT_PATTERN } from '#lib/handle.ts';
-	import Logo from '#lib/components/Logo.svelte';
+	import AuthBrand from '#lib/components/AuthBrand.svelte';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
 	const query = $derived(data.invite ? `?invite=${data.invite.token}` : '');
@@ -9,7 +9,7 @@
 <svelte:head><title>Register · Semaphore</title></svelte:head>
 
 <main class="auth">
-	<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>
+	<AuthBrand />
 	<h1>Create an account</h1>
 	{#if data.invite?.preview}
 		<p class="invite-banner">

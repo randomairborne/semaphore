@@ -2,8 +2,8 @@
 /**
  * Take a backup now, using the same settings as the server:
  *
- *   npm run backup                      # reads ./config.toml
- *   SEMAPHORE_CONFIG=/etc/semaphore/config.toml npm run backup
+ *   npm run backup                                   # finds config.toml like the server does
+ *   npm run backup -- --config /path/to/config.toml
  *
  * Safe to run while Semaphore is running (it uses SQLite's online backup API).
  * Backups are written even if scheduled backups are disabled in the config.
@@ -11,9 +11,17 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBackup, pruneBackups } from '../src/lib/server/backup.ts';
-import { loadConfig } from '../src/lib/server/config.ts';
+import { ConfigError, loadConfig, resolveConfigPath } from '../src/lib/server/config.ts';
 
-const config = loadConfig(process.env.SEMAPHORE_CONFIG || 'config.toml');
+let config;
+try {
+	const { path, required } = resolveConfigPath(process.argv.slice(2));
+	config = loadConfig(path, required);
+} catch (err) {
+	if (!(err instanceof ConfigError)) throw err;
+	console.error(`Invalid configuration: ${err.message}`);
+	process.exit(1);
+}
 const { path: dbPath } = config.database;
 const { directory, keep } = config.backup;
 

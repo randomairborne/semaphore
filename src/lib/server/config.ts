@@ -2,11 +2,29 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, TomlError } from 'smol-toml';
 
-// Kept free of extensionless relative imports so `node scripts/backup.ts` can load it directly.
+// Kept free of extensionless relative imports so `node server.ts` and `node scripts/backup.ts`
+// can load it directly.
+//
+// All configuration lives in config.toml. Semaphore reads no environment variables of its own.
 
 export interface Config {
 	/** Absolute path of the file this config came from, or null if defaults were used. */
 	source: string | null;
+	organization: {
+		/** The company running this instance, shown to users; null if not set. */
+		name: string | null;
+	};
+	server: {
+		/** Interface to listen on. */
+		host: string;
+		port: number;
+		/** Public URL users reach Semaphore at (scheme + host [+ port]); null to infer per request. */
+		origin: string | null;
+		/** Header the reverse proxy puts the client IP in (e.g. X-Forwarded-For); null if none. */
+		addressHeader: string | null;
+		/** Number of trusted proxies in front of Semaphore, for X-Forwarded-For. */
+		xffDepth: number;
+	};
 	database: {
 		/** Absolute path to the SQLite database file. */
 		path: string;
@@ -28,10 +46,13 @@ export interface Config {
 	};
 }
 
-export const DEFAULT_CONFIG_PATH = 'config.toml';
+/** Where Semaphore looks for its config when not given `--config`, in order. */
+export const CONFIG_SEARCH_PATHS = ['config.toml', '/etc/semaphore/config.toml'];
 
 /** Defaults, with paths relative to the config file's folder. */
 export const DEFAULTS = {
+	organization: { name: null },
+	server: { host: '0.0.0.0', port: 3000, origin: null, address_header: null, xff_depth: 1 },
 	database: { path: 'data/chat.db' },
 	backup: { enabled: true, directory: 'backups', interval_hours: 24, keep: 14 },
 	login: { max_failures_per_account: 5, max_failures_per_address: 30 }
@@ -48,7 +69,7 @@ type Table = Record<string, unknown>;
 const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Parse and validate config.toml text. Relative paths resolve against `baseDir`. */
-export function parseConfig(text: string, baseDir: string, source = DEFAULT_CONFIG_PATH): Config {
+export function parseConfig(text: string, baseDir: string, source = 'config.toml'): Config {
 	let raw: Table;
 	try {
 		raw = parse(text) as Table;
@@ -60,72 +81,158 @@ export function parseConfig(text: string, baseDir: string, source = DEFAULT_CONF
 	const fail = (msg: string): never => {
 		throw new ConfigError(source, msg);
 	};
-	const section = (name: keyof typeof DEFAULTS, keys: string[]): Table => {
+	const plural = (n: number) => (n > 1 ? 's' : '');
+
+	const unknownSections = Object.keys(raw).filter((k) => !(k in DEFAULTS));
+	if (unknownSections.length) fail(`unknown section${plural(unknownSections.length)}: ${unknownSections.join(', ')}`);
+
+	const section = (name: keyof typeof DEFAULTS): Table => {
 		const value = raw[name] ?? {};
 		if (!isTable(value)) fail(`[${name}] must be a table`);
-		const unknown = Object.keys(value as Table).filter((k) => !keys.includes(k));
-		if (unknown.length) fail(`unknown key${unknown.length > 1 ? 's' : ''} in [${name}]: ${unknown.join(', ')}`);
+		const known = Object.keys(DEFAULTS[name]);
+		const unknown = Object.keys(value as Table).filter((k) => !known.includes(k));
+		if (unknown.length) fail(`unknown key${plural(unknown.length)} in [${name}]: ${unknown.join(', ')}`);
 		return value as Table;
 	};
 
-	const unknownSections = Object.keys(raw).filter((k) => !(k in DEFAULTS));
-	if (unknownSections.length) fail(`unknown section${unknownSections.length > 1 ? 's' : ''}: ${unknownSections.join(', ')}`);
-
-	const db = section('database', ['path']);
-	const bk = section('backup', ['enabled', 'directory', 'interval_hours', 'keep']);
-
-	const str = (t: Table, key: string, fallback: string, where: string): string => {
-		const v = t[key] ?? fallback;
-		if (typeof v !== 'string' || v.trim() === '') fail(`${where}.${key} must be a non-empty string`);
-		return v as string;
+	// Typed readers. Each takes the section name and key, so error messages say exactly what's wrong.
+	const value = (sec: keyof typeof DEFAULTS, t: Table, key: string): unknown =>
+		t[key] ?? (DEFAULTS[sec] as Record<string, unknown>)[key];
+	const string = (sec: keyof typeof DEFAULTS, t: Table, key: string): string => {
+		const v = value(sec, t, key);
+		if (typeof v !== 'string' || v.trim() === '') fail(`${sec}.${key} must be a non-empty string`);
+		return (v as string).trim();
+	};
+	const optionalString = (sec: keyof typeof DEFAULTS, t: Table, key: string): string | null =>
+		value(sec, t, key) === null ? null : string(sec, t, key);
+	const integer = (sec: keyof typeof DEFAULTS, t: Table, key: string, min: number, max: number, hint = ''): number => {
+		const v = value(sec, t, key);
+		if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
+			fail(`${sec}.${key} must be a whole number${hint || ` from ${min} to ${max}`}`);
+		}
+		return v as number;
 	};
 	const path = (p: string) => (isAbsolute(p) ? p : resolve(baseDir, p));
 
-	const enabled = bk.enabled ?? DEFAULTS.backup.enabled;
-	if (typeof enabled !== 'boolean') fail('backup.enabled must be true or false');
+	// [organization]
+	const org = section('organization');
+	const name = optionalString('organization', org, 'name');
+	if (name !== null && name.length > 80) fail('organization.name must be at most 80 characters');
 
-	const intervalHours = bk.interval_hours ?? DEFAULTS.backup.interval_hours;
+	// [server]
+	const srv = section('server');
+	const origin = optionalString('server', srv, 'origin');
+	let normalizedOrigin: string | null = null;
+	if (origin !== null) {
+		let url: URL | null = null;
+		try {
+			url = new URL(origin);
+		} catch {
+			// handled below
+		}
+		if (!url || !['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash) {
+			fail('server.origin must be a URL like "https://chat.example.com" (no path)');
+		}
+		normalizedOrigin = url!.origin;
+	}
+	const addressHeader = optionalString('server', srv, 'address_header');
+	if (addressHeader !== null && !/^[A-Za-z0-9-]+$/.test(addressHeader)) {
+		fail('server.address_header must be an HTTP header name, like "X-Forwarded-For"');
+	}
+
+	// [database], [backup]
+	const db = section('database');
+	const bk = section('backup');
+	const enabled = value('backup', bk, 'enabled');
+	if (typeof enabled !== 'boolean') fail('backup.enabled must be true or false');
+	const intervalHours = value('backup', bk, 'interval_hours');
 	if (typeof intervalHours !== 'number' || !Number.isFinite(intervalHours) || intervalHours < 0.25) {
 		fail('backup.interval_hours must be a number of hours, at least 0.25');
 	}
 
-	const keep = bk.keep ?? DEFAULTS.backup.keep;
-	if (typeof keep !== 'number' || !Number.isInteger(keep) || keep < 0) {
-		fail('backup.keep must be a whole number (0 keeps every backup)');
-	}
-
-	const login = section('login', ['max_failures_per_account', 'max_failures_per_address']);
-	const count = (key: keyof typeof DEFAULTS.login): number => {
-		const v = login[key] ?? DEFAULTS.login[key];
-		if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
-			fail(`login.${key} must be a whole number (0 turns this limit off)`);
-		}
-		return v as number;
-	};
+	// [login]
+	const login = section('login');
+	const limit = (key: string) => integer('login', login, key, 0, 1_000_000, ' (0 turns this limit off)');
 
 	return {
 		source,
-		database: { path: path(str(db, 'path', DEFAULTS.database.path, 'database')) },
+		organization: { name },
+		server: {
+			host: string('server', srv, 'host'),
+			port: integer('server', srv, 'port', 1, 65535),
+			origin: normalizedOrigin,
+			addressHeader,
+			xffDepth: integer('server', srv, 'xff_depth', 1, 100)
+		},
+		database: { path: path(string('database', db, 'path')) },
 		backup: {
 			enabled: enabled as boolean,
-			directory: path(str(bk, 'directory', DEFAULTS.backup.directory, 'backup')),
+			directory: path(string('backup', bk, 'directory')),
 			intervalHours: intervalHours as number,
-			keep: keep as number
+			keep: integer('backup', bk, 'keep', 0, 1_000_000, ' (0 keeps every backup)')
 		},
 		login: {
-			maxFailuresPerAccount: count('max_failures_per_account'),
-			maxFailuresPerAddress: count('max_failures_per_address')
+			maxFailuresPerAccount: limit('max_failures_per_account'),
+			maxFailuresPerAddress: limit('max_failures_per_address')
 		}
 	};
 }
 
 /**
- * Load config from a TOML file. A missing file means "use the defaults", resolved against
- * the folder the file would have been in; an invalid file is an error, never ignored.
+ * Load config from a TOML file. A missing file means "use the defaults" (resolved against
+ * the folder the file would have been in) unless `required`; an invalid file is always an
+ * error, never ignored.
  */
-export function loadConfig(path: string = DEFAULT_CONFIG_PATH): Config {
+export function loadConfig(path: string, required = false): Config {
 	const absolute = resolve(path);
 	const baseDir = dirname(absolute);
-	if (!existsSync(absolute)) return { ...parseConfig('', baseDir, absolute), source: null };
+	if (!existsSync(absolute)) {
+		if (required) throw new ConfigError(absolute, 'file not found');
+		return { ...parseConfig('', baseDir, absolute), source: null };
+	}
 	return parseConfig(readFileSync(absolute, 'utf8'), baseDir, absolute);
 }
+
+/**
+ * Which config file to use, from command-line arguments: `--config <path>` (or
+ * `--config=<path>`) names one explicitly, and it must exist. Otherwise the first of
+ * CONFIG_SEARCH_PATHS that exists; if none do, defaults (relative to ./config.toml).
+ */
+export function resolveConfigPath(
+	args: readonly string[],
+	exists: (path: string) => boolean = existsSync
+): { path: string; required: boolean } {
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === '--config' || arg.startsWith('--config=')) {
+			const value = arg === '--config' ? args[i + 1] : arg.slice('--config='.length);
+			if (!value || value.startsWith('--')) throw new ConfigError('--config', 'expects a file path');
+			return { path: value, required: true };
+		}
+	}
+	const found = CONFIG_SEARCH_PATHS.find((p) => exists(p));
+	return { path: found ?? CONFIG_SEARCH_PATHS[0], required: false };
+}
+
+/**
+ * Settings for SvelteKit's Node adapter, which only reads them from the process environment.
+ * server.ts writes these into process.env just before starting the adapter: they come from
+ * config.toml, and keys mapped to undefined are removed, so stray variables can't override it.
+ */
+export function adapterEnvironment(server: Config['server']): Record<string, string | undefined> {
+	return {
+		HOST: server.host,
+		PORT: String(server.port),
+		ORIGIN: server.origin ?? undefined,
+		ADDRESS_HEADER: server.addressHeader ?? undefined,
+		XFF_DEPTH: String(server.xffDepth),
+		// Unused: `origin` covers these. Cleared so they can't be set behind config.toml's back.
+		PROTOCOL_HEADER: undefined,
+		HOST_HEADER: undefined,
+		PORT_HEADER: undefined,
+		SOCKET_PATH: undefined
+	};
+}
+
+/** server.ts hands its loaded config to the SvelteKit app through this global. */
+export const CONFIG_GLOBAL = Symbol.for('semaphore.config');

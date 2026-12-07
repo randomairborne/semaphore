@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
-	import Logo from '#lib/components/Logo.svelte';
+	import AuthBrand from '#lib/components/AuthBrand.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -19,14 +19,14 @@
 
 {#if !data.preview}
 	<main class={data.user ? 'padded' : 'auth'}>
-		{#if !data.user}<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>{/if}
+		{#if !data.user}<AuthBrand />{/if}
 		<h1>Invite not found</h1>
 		<p class="muted">This invite link is invalid, has expired or was revoked. Ask whoever sent it for a new one.</p>
 		<a href="/">Go to Semaphore</a>
 	</main>
 {:else if !data.user}
 	<main class="auth">
-		<a href="/" class="auth-brand" title="About Semaphore"><Logo size={44} title={null} /><span>Semaphore</span></a>
+		<AuthBrand />
 		<h1>Join {data.preview.groupName}</h1>
 		<p>
 			<strong>{data.preview.inviter.displayName}</strong>

@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, parseConfig } from './config';
+import {
+	CONFIG_SEARCH_PATHS,
+	ConfigError,
+	adapterEnvironment,
+	loadConfig,
+	parseConfig,
+	resolveConfigPath
+} from './config';
 
 const BASE = '/srv/semaphore';
 
@@ -10,20 +17,27 @@ describe('parseConfig', () => {
 	it('uses defaults for an empty file, resolving paths against the config folder', () => {
 		expect(parseConfig('', BASE)).toEqual({
 			source: 'config.toml',
+			organization: { name: null },
+			server: { host: '0.0.0.0', port: 3000, origin: null, addressHeader: null, xffDepth: 1 },
 			database: { path: '/srv/semaphore/data/chat.db' },
 			backup: { enabled: true, directory: '/srv/semaphore/backups', intervalHours: 24, keep: 14 },
 			login: { maxFailuresPerAccount: 5, maxFailuresPerAddress: 30 }
 		});
 	});
 
-	it('reads login limits, where 0 turns a limit off', () => {
-		const config = parseConfig('[login]\nmax_failures_per_account = 10\nmax_failures_per_address = 0', BASE);
-		expect(config.login).toEqual({ maxFailuresPerAccount: 10, maxFailuresPerAddress: 0 });
-	});
-
 	it('reads every setting', () => {
 		const config = parseConfig(
 			`
+			[organization]
+			name = "  Acme Corp  "
+
+			[server]
+			host = "127.0.0.1"
+			port = 8080
+			origin = "https://chat.acme.example/"
+			address_header = "X-Forwarded-For"
+			xff_depth = 2
+
 			[database]
 			path = "db/semaphore.db"
 
@@ -32,18 +46,46 @@ describe('parseConfig', () => {
 			directory = "/mnt/nas/semaphore"
 			interval_hours = 6
 			keep = 0
+
+			[login]
+			max_failures_per_account = 10
+			max_failures_per_address = 0
 			`,
 			BASE
 		);
+		expect(config.organization).toEqual({ name: 'Acme Corp' });
+		expect(config.server).toEqual({
+			host: '127.0.0.1',
+			port: 8080,
+			origin: 'https://chat.acme.example', // normalized: no trailing slash
+			addressHeader: 'X-Forwarded-For',
+			xffDepth: 2
+		});
 		expect(config.database.path).toBe('/srv/semaphore/db/semaphore.db');
 		expect(config.backup).toEqual({ enabled: false, directory: '/mnt/nas/semaphore', intervalHours: 6, keep: 0 });
+		expect(config.login).toEqual({ maxFailuresPerAccount: 10, maxFailuresPerAddress: 0 });
 	});
 
-	it('accepts fractional intervals', () => {
+	it('accepts fractional backup intervals and origins with ports', () => {
 		expect(parseConfig('[backup]\ninterval_hours = 0.5', BASE).backup.intervalHours).toBe(0.5);
+		expect(parseConfig('[server]\norigin = "http://chat.internal:8080"', BASE).server.origin).toBe(
+			'http://chat.internal:8080'
+		);
 	});
 
 	it.each([
+		['[organization]\nname = ""', /organization\.name must be a non-empty string/],
+		[`[organization]\nname = "${'x'.repeat(81)}"`, /organization\.name must be at most 80/],
+		['[organization]\nname = 5', /organization\.name/],
+		['[server]\nport = 0', /server\.port must be a whole number from 1 to 65535/],
+		['[server]\nport = 70000', /server\.port/],
+		['[server]\nport = "3000"', /server\.port/],
+		['[server]\nhost = ""', /server\.host/],
+		['[server]\norigin = "chat.example.com"', /server\.origin must be a URL/],
+		['[server]\norigin = "ftp://chat.example.com"', /server\.origin must be a URL/],
+		['[server]\norigin = "https://chat.example.com/semaphore"', /server\.origin must be a URL/],
+		['[server]\naddress_header = "X Forwarded For"', /server\.address_header/],
+		['[server]\nxff_depth = 0', /server\.xff_depth/],
 		['[backup]\nkeep = -1', /backup\.keep/],
 		['[backup]\nkeep = 2.5', /backup\.keep/],
 		['[backup]\ninterval_hours = 0', /interval_hours/],
@@ -53,6 +95,7 @@ describe('parseConfig', () => {
 		['[database]\npath = 5', /database\.path/],
 		['database = "x"', /\[database\] must be a table/],
 		['[backup]\nintervall_hours = 6', /unknown key in \[backup\]: intervall_hours/],
+		['[server]\nORIGIN = "https://x.example"', /unknown key in \[server\]: ORIGIN/],
 		['[databse]\npath = "x"', /unknown section: databse/],
 		['[backup\nkeep = 1', /not valid TOML/],
 		['[login]\nmax_failures_per_account = -1', /login\.max_failures_per_account/],
@@ -70,6 +113,55 @@ describe('parseConfig', () => {
 	});
 });
 
+describe('resolveConfigPath', () => {
+	const none = () => false;
+	it('uses --config <path> or --config=<path>, which must then exist', () => {
+		expect(resolveConfigPath(['--config', '/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', required: true });
+		expect(resolveConfigPath(['--config=/opt/x.toml'], none)).toEqual({ path: '/opt/x.toml', required: true });
+	});
+	it('rejects --config without a path', () => {
+		expect(() => resolveConfigPath(['--config'], none)).toThrow(/expects a file path/);
+		expect(() => resolveConfigPath(['--config', '--other'], none)).toThrow(/expects a file path/);
+		expect(() => resolveConfigPath(['--config='], none)).toThrow(/expects a file path/);
+	});
+	it('otherwise searches ./config.toml, then /etc/semaphore/config.toml', () => {
+		expect(CONFIG_SEARCH_PATHS).toEqual(['config.toml', '/etc/semaphore/config.toml']);
+		expect(resolveConfigPath([], (p) => p === '/etc/semaphore/config.toml')).toEqual({
+			path: '/etc/semaphore/config.toml',
+			required: false
+		});
+		expect(resolveConfigPath([], () => true)).toEqual({ path: 'config.toml', required: false });
+	});
+	it('falls back to ./config.toml (defaults) when nothing exists', () => {
+		expect(resolveConfigPath([], none)).toEqual({ path: 'config.toml', required: false });
+	});
+});
+
+describe('adapterEnvironment', () => {
+	it("maps [server] to the Node adapter's settings and clears the rest", () => {
+		const { server } = parseConfig(
+			'[server]\nport = 8080\norigin = "https://chat.example.com"\naddress_header = "X-Forwarded-For"\nxff_depth = 2',
+			BASE
+		);
+		expect(adapterEnvironment(server)).toEqual({
+			HOST: '0.0.0.0',
+			PORT: '8080',
+			ORIGIN: 'https://chat.example.com',
+			ADDRESS_HEADER: 'X-Forwarded-For',
+			XFF_DEPTH: '2',
+			PROTOCOL_HEADER: undefined,
+			HOST_HEADER: undefined,
+			PORT_HEADER: undefined,
+			SOCKET_PATH: undefined
+		});
+	});
+	it('clears ORIGIN and ADDRESS_HEADER when they are not configured', () => {
+		const env = adapterEnvironment(parseConfig('', BASE).server);
+		expect(env).toHaveProperty('ORIGIN', undefined);
+		expect(env).toHaveProperty('ADDRESS_HEADER', undefined);
+	});
+});
+
 describe('loadConfig', () => {
 	let dir: string | undefined;
 	afterEach(() => {
@@ -82,6 +174,11 @@ describe('loadConfig', () => {
 		const config = loadConfig(join(dir, 'config.toml'));
 		expect(config.source).toBeNull();
 		expect(config.database.path).toBe(join(dir, 'data/chat.db'));
+	});
+
+	it('errors when a required file is missing', () => {
+		const root = (dir = mkdtempSync(join(tmpdir(), 'cfg-')));
+		expect(() => loadConfig(join(root, 'nope.toml'), true)).toThrow(/nope\.toml: file not found/);
 	});
 
 	it('loads a file and resolves its paths relative to that file', () => {
@@ -97,6 +194,7 @@ describe('loadConfig', () => {
 		const config = parseConfig(readFileSync('docker/config.toml', 'utf8'), '/etc/semaphore');
 		expect(config.database.path).toBe('/data/chat.db');
 		expect(config.backup).toMatchObject({ enabled: true, directory: '/backups' });
+		expect(config.server).toMatchObject({ host: '0.0.0.0', port: 3000 });
 	});
 
 	it('the shipped example config is valid and matches the defaults', () => {

@@ -1,5 +1,16 @@
 # Config used inside the Docker image. To change it, mount your own file over
-# /etc/semaphore/config.toml (see config.example.toml for every option).
+# /etc/semaphore/config.toml (config.example.toml documents every option).
+
+# [organization]
+# name = "Acme Corp"
+
+[server]
+host = "0.0.0.0"
+port = 3000
+# Set these for production (the public URL, and your reverse proxy's client-IP header):
+# origin = "https://chat.example.internal"
+# address_header = "X-Forwarded-For"
+# xff_depth = 1
 
 [database]
 path = "/data/chat.db"

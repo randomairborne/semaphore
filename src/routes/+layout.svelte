@@ -7,6 +7,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
+	import { runBy } from '#lib/about.ts';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
 	import {
 		notificationPermission,
@@ -82,7 +83,10 @@
 {#if data.user}
 	<div class="app">
 		<header class="topbar">
-			<a href="/" class="brand" aria-label="Semaphore home"><Logo size={26} title={null} /><span>Semaphore</span></a>
+			<a href="/" class="brand" aria-label="Semaphore home"
+				><Logo size={26} title={null} /><span>Semaphore</span
+				>{#if data.organization}<span class="brand-org" title={runBy(data.organization)}>{data.organization}</span>{/if}</a
+			>
 			<div class="tab-strip">
 			<nav class="tabs" aria-label="Groups">
 				{#each data.groups as group (group.id)}
