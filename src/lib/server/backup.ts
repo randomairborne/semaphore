@@ -99,13 +99,17 @@ export function startBackupSchedule(
 	getDb: () => DatabaseSync,
 	config: Config['backup'],
 	log: Logger = console
-): { stop: () => void; tick: () => Promise<string | null>; firstRun: Promise<string | null> } {
+): {
+	/** Stop scheduling backups; resolves once any backup already under way has finished. */
+	stop: () => Promise<void>;
+	tick: () => Promise<string | null>;
+	firstRun: Promise<string | null>;
+} {
 	const intervalMs = config.intervalHours * 60 * 60 * 1000;
-	let running = false;
+	let running: Promise<string | null> | null = null;
+	let stopped = false;
 
-	async function tick(): Promise<string | null> {
-		if (running || !isBackupDue(config.directory, intervalMs)) return null;
-		running = true;
+	async function backUp(): Promise<string | null> {
 		try {
 			const path = await createBackup(getDb(), config.directory);
 			const pruned = pruneBackups(config.directory, config.keep);
@@ -114,8 +118,16 @@ export function startBackupSchedule(
 		} catch (err) {
 			log.error('[backup] failed:', err);
 			return null;
+		}
+	}
+
+	async function tick(): Promise<string | null> {
+		if (stopped || running || !isBackupDue(config.directory, intervalMs)) return null;
+		running = backUp();
+		try {
+			return await running;
 		} finally {
-			running = false;
+			running = null;
 		}
 	}
 
@@ -123,5 +135,13 @@ export function startBackupSchedule(
 	const timer = setInterval(tick, Math.min(intervalMs, 15 * 60 * 1000));
 	timer.unref?.();
 	const firstRun = tick(); // back up straight away if one is due
-	return { stop: () => clearInterval(timer), tick, firstRun };
+	return {
+		async stop() {
+			stopped = true;
+			clearInterval(timer);
+			await running; // don't close the database under a backup that's half written
+		},
+		tick,
+		firstRun
+	};
 }

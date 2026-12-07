@@ -37,3 +37,18 @@ export function getDb(): DB {
 	db ??= openDb(getConfig().database.path);
 	return db;
 }
+
+/**
+ * Close the database cleanly (at shutdown): fold the write-ahead log back into the database file
+ * first, so it's left as one tidy file. Safe to call when it was never opened, or twice.
+ */
+export function closeDb(): void {
+	if (!db) return;
+	const open = db;
+	db = undefined;
+	try {
+		open.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+	} finally {
+		open.close();
+	}
+}

@@ -236,13 +236,27 @@ export function createUpgradeHandler(options: {
 
 	return {
 		handle,
-		close() {
+		/**
+		 * Stop. With `goingAway` (server shutdown), each socket gets a proper close frame, code 1001,
+		 * so the browser knows to reconnect later; any that don't finish closing within 2 s are cut off.
+		 */
+		close(goingAway = false) {
 			clearInterval(heartbeat);
-			for (const ws of sockets.keys()) ws.terminate();
+			for (const ws of sockets.keys()) {
+				if (!goingAway) {
+					ws.terminate();
+					continue;
+				}
+				ws.close(CLOSE_GOING_AWAY, 'Server shutting down');
+				setTimeout(() => ws.terminate(), 2000).unref();
+			}
 			wss.close();
 		}
 	};
 }
+
+/** WebSocket close code for "the server is going away" (shutdown); clients reconnect. */
+export const CLOSE_GOING_AWAY = 1001;
 
 const RUNNING = Symbol.for('semaphore.realtime.running');
 
@@ -253,14 +267,17 @@ const RUNNING = Symbol.for('semaphore.realtime.running');
 export function startRealtime(options: { getDb: () => DB; origin: string | null }): void {
 	stopRealtime();
 	const running = createUpgradeHandler({ ...options, hub: getHub() });
-	(globalThis as { [RUNNING]?: { close: () => void } })[RUNNING] = running;
+	(globalThis as { [RUNNING]?: { close: (goingAway?: boolean) => void } })[RUNNING] = running;
 	setUpgradeHandler(running.handle);
 }
 
-/** Stop accepting sockets and close the open ones. */
-export function stopRealtime(): void {
-	const g = globalThis as { [RUNNING]?: { close: () => void } };
-	g[RUNNING]?.close();
+/**
+ * Stop accepting sockets and close the open ones: politely (close code 1001, so browsers
+ * reconnect) when `goingAway`, as at server shutdown.
+ */
+export function stopRealtime(goingAway = false): void {
+	const g = globalThis as { [RUNNING]?: { close: (goingAway?: boolean) => void } };
+	g[RUNNING]?.close(goingAway);
 	delete g[RUNNING];
 	setUpgradeHandler(null);
 }

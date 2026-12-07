@@ -141,6 +141,7 @@ docker run -d --name semaphore -p 3000:3000 \
   sudo chown -R 1000:1000 /mnt/backups/semaphore   # and any host folder you mount at /data
   ```
 - Take a backup on demand with `docker exec semaphore npm run backup`.
+- `docker stop` (SIGTERM), Ctrl-C (SIGINT) or SIGQUIT shut down gracefully: requests in progress get up to 8 seconds to finish, open browser tabs are told to reconnect, a backup in progress completes, and the database is closed cleanly. A second signal exits immediately.
 - Put a TLS-terminating reverse proxy in front of it. Semaphore serves plain HTTP on port 3000. Set `[server] origin` and `address_header` in your config (see above). The proxy must also pass WebSocket upgrades through to `/realtime` (see [Reverse proxy and live updates](#reverse-proxy-and-live-updates)).
 
 ## Layout

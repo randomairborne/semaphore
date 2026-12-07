@@ -4,8 +4,9 @@ import { building, dev } from '$app/env';
 import { SESSION_COOKIE, validateSession } from '#lib/server/auth.ts';
 import { startBackupSchedule } from '#lib/server/backup.ts';
 import { unwritableFolderMessage } from '#lib/server/db.ts';
-import { getConfig, getDb } from '#lib/server/instance.ts';
-import { socketOrigin, startRealtime } from '#lib/server/realtime.ts';
+import { closeDb, getConfig, getDb } from '#lib/server/instance.ts';
+import { socketOrigin, startRealtime, stopRealtime } from '#lib/server/realtime.ts';
+import { setAppShutdown } from '#lib/server/shutdown.ts';
 import { accessRedirect } from '#lib/server/routing.ts';
 import { sweepOrphanUploads } from '#lib/server/uploads.ts';
 import { formatBytes } from '#lib/files.ts';
@@ -53,11 +54,23 @@ export const init: ServerInit = () => {
 			);
 		}
 		console.info(`[backup] every ${intervalHours}h to ${directory}, keeping ${keep || 'all'}`);
-		startBackupSchedule(getDb, config.backup);
+		backups = startBackupSchedule(getDb, config.backup);
 	} else {
 		console.info('[backup] disabled in config');
 	}
+
+	// What server.ts's shutdown (on SIGINT/SIGTERM/SIGQUIT) asks of the app; see shutdown.ts.
+	setAppShutdown({
+		async stopAccepting() {
+			stopRealtime(true); // live sockets close politely, so browsers reconnect after a restart
+			await backups?.stop(); // and a backup that's under way finishes first
+		},
+		close: closeDb
+	});
 };
+
+/** The backup schedule, if backups are on, so shutdown can stop it. */
+let backups: { stop: () => Promise<void> } | undefined;
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE) ?? null;

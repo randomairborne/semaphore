@@ -180,6 +180,16 @@ describe('startBackupSchedule', () => {
 			schedule.stop();
 		}
 	});
+	it('stopping waits for a backup that is under way, then takes no more', async () => {
+		const { db, backups } = fresh();
+		const schedule = startBackupSchedule(() => db, { enabled: true, directory: backups, intervalHours: 24, keep: 3 }, quiet);
+		// firstRun is in flight: stop must not resolve before it has been written.
+		await schedule.stop();
+		expect(listBackups(backups)).toHaveLength(1);
+		expect(await schedule.firstRun).toMatch(/semaphore-.*\.db$/);
+		rmSync(backups, { recursive: true, force: true }); // due again…
+		expect(await schedule.tick()).toBeNull(); // …but stopped
+	});
 	it('prunes to the configured number after each backup', async () => {
 		const { db, backups } = freshWithFolder();
 		[1, 2, 3].forEach((n) => fake(backups, n * 1000)); // old, so a backup is due

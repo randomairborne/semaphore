@@ -60,7 +60,7 @@ browser ──HTTP + WebSocket──▶ reverse proxy (TLS, admin's) ──▶ n
    - checks that the uploads folder is writable (failing loudly if not), and sweeps orphaned uploads;
    - starts accepting `/realtime` sockets (`startRealtime`, §6.9);
    - starts the backup schedule.
-6. The adapter's module awaits `init` before it listens, and exports its `http.Server`. `server.ts` passes that server to `forwardUpgrades(server, 'reject')`, which sends WebSocket upgrades for `/realtime` to the app and refuses any others.
+6. The adapter's module awaits `init` before it listens, and exports its `http.Server`. `server.ts` passes that server to `forwardUpgrades(server, 'reject')`, which sends WebSocket upgrades for `/realtime` to the app and refuses any others, and to `installShutdown`, which handles SIGINT/SIGTERM/SIGQUIT (§9).
 
 Under `vite dev`, `instance.ts` finds the config itself (never reading `process.argv`, which belongs to Vite) and falls back to defaults. A plugin in `vite.config.ts` calls `forwardUpgrades(..., 'ignore')` on Vite's server, leaving Vite's own hot-reload socket alone. In dev, `init` only runs on the first HTTP request, so until then `/realtime` answers 503 and clients retry.
 
@@ -86,6 +86,7 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/routing.ts` | Which paths need login, and where to go after login |
 | `src/lib/server/realtime.ts` | The `/realtime` socket: `Hub` (open sockets by user), handshake checks, heartbeat, `publishChannelMessage` / `publishDirectMessage` |
 | `src/lib/server/realtime-bridge.ts` | Hands the HTTP server's upgrades to the app's handler (run directly by Node from `server.ts`, §11) |
+| `src/lib/server/shutdown.ts` | Graceful shutdown on SIGINT/SIGTERM/SIGQUIT (run directly by Node from `server.ts`; §9) |
 | `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
 | `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
 | `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `last-channel.ts` (returning to a group's last channel), `about.ts` (landing copy) |
@@ -401,6 +402,16 @@ Relative paths resolve against the config file's folder. To add a setting:
 
 ## 9. Operations
 
+- **Shutdown** (SIGINT, SIGTERM — `docker stop` — or SIGQUIT; `shutdown.ts`): `server.ts` calls `installShutdown`, which replaces the Node adapter's own SIGINT/SIGTERM handlers (they knew nothing of sockets or the database).
+  - **The sequence:**
+    1. Stop accepting, and close idle keep-alive connections.
+    2. The app's `stopAccepting`, registered from `init` via `setAppShutdown`: live sockets get close code 1001 (open WebSockets would otherwise hold the server open; browsers reconnect after a restart), and backups stop, waiting for one under way.
+    3. In-flight requests get up to `SHUTDOWN_GRACE_MS` (8 s, inside Docker's 10 s before SIGKILL), then the rest are cut off.
+    4. `closeDb` checkpoints the write-ahead log into the database file and closes it.
+    5. Exit 0, or 1 if a step failed.
+  - A second signal exits at once.
+  - Under `vite dev`, Vite handles signals itself.
+
 - **Backups** (`backup.ts`): SQLite's Online Backup API via `node:sqlite` `backup()`.
   - Each backup is a consistent snapshot, including WAL contents (proven by a test against a plain file copy). It's written as `.partial`, converted to rollback-journal mode so it's a single self-contained file, checked with `quick_check`, then renamed to `semaphore-<UTC time>.db`.
   - Whether one is due is judged from the newest file, so restarts don't skip or repeat one.
@@ -473,6 +484,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 | Streaming uploads with busboy | `request.formData()` buffers the whole body in memory |
 | Image type sniffed from bytes; non-images forced to download | Prevents stored XSS through uploaded HTML/SVG |
 | Backups converted to rollback-journal mode | A WAL-mode copy left orphaned `-wal`/`-shm` files that pruning never removed (real bug, fixed) |
+| Own graceful shutdown instead of the adapter's | The adapter's handler waited on open WebSockets (up to 30 s, past Docker's 10 s SIGKILL), never closed the database or stopped backups, and ignored SIGQUIT |
 | AUTOINCREMENT for URL-visible ids | Deleted channel ids were being reused, so stale links opened the wrong channel |
 
 ---

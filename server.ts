@@ -16,6 +16,7 @@
 import type { Server } from 'node:http';
 import { CONFIG_GLOBAL, ConfigError, adapterEnvironment, loadRequiredConfig } from './src/lib/server/config.ts';
 import { forwardUpgrades } from './src/lib/server/realtime-bridge.ts';
+import { installShutdown } from './src/lib/server/shutdown.ts';
 
 let config;
 try {
@@ -37,3 +38,5 @@ const entry = './build/index.js';
 // The adapter exports the HTTP server it has just started listening on.
 const { server } = (await import(entry)) as { server: Server };
 forwardUpgrades(server, 'reject');
+// On SIGINT/SIGTERM/SIGQUIT: finish requests, close live sockets and the database, then exit.
+installShutdown(server);

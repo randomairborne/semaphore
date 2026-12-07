@@ -32,6 +32,8 @@ function need(): Instance {
 export const getDb = (): DB => need().db;
 export const getConfig = (): Config => need().config;
 export const getLoginLimiters = (): LoginLimiters => need().limiters;
+/** Shutdown closes the real database; in tests disposeInstance() does that, so this does nothing. */
+export const closeDb = (): void => {};
 
 /** Start a test with an empty database and default config; `tweak` adjusts the config first. */
 export function freshInstance(tweak?: (config: Config) => void): Instance {

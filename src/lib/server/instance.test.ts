@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,30 @@ describe('getConfig', () => {
 		const { getConfig } = await fresh();
 		expect(getConfig().organization.name).toBe('Found');
 		expect(getConfig().source).toBe(path);
+	});
+});
+
+describe('closeDb', () => {
+	it('folds the write-ahead log back in and closes; getDb opens it again if needed', async () => {
+		serverConfig('[database]\npath = "data/test.db"\n');
+		const { getDb, closeDb } = await fresh();
+		const db = getDb();
+		db.exec("CREATE TABLE t (x); INSERT INTO t VALUES ('kept');");
+		const wal = join(dir, 'data', 'test.db-wal');
+		expect(statSync(wal).size).toBeGreaterThan(0); // the write is in the log so far
+		closeDb();
+		expect(existsSync(wal) ? statSync(wal).size : 0).toBe(0); // checkpointed
+		expect(() => db.prepare('SELECT 1').get()).toThrow(); // closed
+		closeDb(); // twice is fine
+		const again = getDb();
+		expect(again === db).toBe(false); // (a plain boolean: describing a closed handle throws)
+		expect(again.prepare('SELECT x FROM t').get()).toEqual({ x: 'kept' });
+		closeDb();
+	});
+
+	it('does nothing when the database was never opened', async () => {
+		const { closeDb } = await fresh();
+		expect(() => closeDb()).not.toThrow();
 	});
 });
 

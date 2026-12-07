@@ -32,7 +32,7 @@ COPY --from=build /app/server.ts ./
 COPY --from=build /app/scripts/backup.ts ./scripts/
 # Source files server.ts and scripts/backup.ts import directly (Node runs them as-is). Keep this in
 # step with their imports: src/lib/dockerfile.test.ts fails if one is missing.
-COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts /app/src/lib/server/realtime-bridge.ts ./src/lib/server/
+COPY --from=build /app/src/lib/server/config.ts /app/src/lib/server/backup.ts /app/src/lib/server/realtime-bridge.ts /app/src/lib/server/shutdown.ts ./src/lib/server/
 COPY --from=build /app/src/lib/files.ts ./src/lib/
 COPY --from=build --chown=node:node /volumes/data /data
 COPY --from=build --chown=node:node /volumes/backups /backups
@@ -45,4 +45,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
 	CMD wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
 
+# SIGTERM (docker stop) shuts down gracefully within Docker's 10 s: requests finish, live sockets and
+# the database close cleanly (see src/lib/server/shutdown.ts).
+STOPSIGNAL SIGTERM
 CMD ["node", "server.ts"]
