@@ -193,6 +193,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - Creating a group makes the creator its owner and adds `#general`.
 - Channel names are slugs ("Off Topic" becomes `off-topic`).
 - Deleting a channel or group cascades through the database, and the route then deletes that channel's or group's files from disk, using the stored names the domain function returns.
+- The creator can remove a member from the group page's member list or from a channel's members panel (the × beside each name). Both post to the group page's `removeMember` action, with the same confirmation (`removeMemberMessage`). The panel's form uses `confirmSubmit(…, { stay: true })`, so it reloads the channel instead of following SvelteKit's default of going to the action's page.
 
 ### 6.2 Direct messages
 - Started by `@handle`: from the welcome page, the DM sidebar, or a member list.

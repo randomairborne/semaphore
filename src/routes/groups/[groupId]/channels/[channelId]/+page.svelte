@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
 	import Attachments from '#lib/components/Attachments.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
@@ -121,8 +123,21 @@
 				<li>
 					<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
+					{#if data.isOwner && m.role !== 'owner'}
+						<!-- The group creator can remove people from here too (same action as the group page). -->
+						<form
+							method="POST"
+							action="/groups/{data.group.id}?/removeMember"
+							class="member-remove"
+							use:enhance={confirmSubmit(removeMemberMessage(m, data.group.name), undefined, { stay: true })}
+						>
+							<input type="hidden" name="memberId" value={m.id} />
+							<button class="icon" title="Remove {m.displayName} from {data.group.name}" aria-label="Remove {m.displayName} from the group">×</button>
+						</form>
+					{/if}
 				</li>
 			{/each}
 		</ul>
+		{#if page.form?.action === 'removeMember' && page.form.error}<p class="error small" role="alert">{page.form.error}</p>{/if}
 	</aside>
 </div>

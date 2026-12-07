@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
-	import { confirmSubmit } from '#lib/confirm.ts';
+	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
 	import { formatTimeUntil } from '#lib/format.ts';
 	import { DEFAULT_EXPIRY_MS, EXPIRY_CHOICES, MAX_USES_CHOICES, choiceValue } from '#lib/invite-options.ts';
 	import type { PageProps } from './$types';
@@ -103,7 +103,7 @@
 							method="POST"
 							action="?/removeMember"
 							class="push-right"
-							use:enhance={confirmSubmit(`Remove ${m.displayName} (@${m.handle}) from ${data.group.name}? They'll lose access to every channel, and invite links they made for this group will stop working.`)}
+							use:enhance={confirmSubmit(removeMemberMessage(m, data.group.name))}
 						>
 							<input type="hidden" name="memberId" value={m.id} />
 							<button class="secondary small" aria-label="Remove {m.displayName} from the group">Remove</button>

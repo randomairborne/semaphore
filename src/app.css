@@ -161,6 +161,11 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .members-panel li { padding: 0.25rem 0.4rem; display: flex; align-items: center; gap: 0.3rem; }
 .members-panel a { color: inherit; }
 .members-panel a:hover { color: var(--accent); }
+/* creator-only remove button, at the end of the row; faint until the row is hovered or focused */
+.member-remove { margin-left: auto; }
+.member-remove button { opacity: 0.45; }
+.members-panel li:hover .member-remove button, .member-remove button:focus-visible { opacity: 1; }
+@media (hover: none) { .member-remove button { opacity: 1; } } /* touch: no hover to reveal it */
 
 /* branding */
 :root { --signal: #f5a524; }
