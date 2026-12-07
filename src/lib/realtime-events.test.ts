@@ -20,6 +20,7 @@ const dmEvent: RealtimeEvent = {
 	type: 'direct-message',
 	senderId: 7,
 	recipientId: 8,
+	sender: { id: 7, handle: 'u7', displayName: 'User 7', avatar: null },
 	message: { id: 9, senderId: 7, body: 'yo', createdAt: 0, invite: null, attachments: [] }
 };
 

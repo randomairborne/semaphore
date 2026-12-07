@@ -94,9 +94,9 @@
 
 	<h2>Notifications</h2>
 	{#if notificationPermission.value === 'granted'}
-		<p>On. You'll get a browser notification when someone @mentions you.</p>
+		<p>On. You'll get a browser notification when someone @mentions you or sends you a direct message.</p>
 	{:else if notificationPermission.value === 'default'}
-		<p class="muted">Get a browser notification when someone @mentions you in a channel.</p>
+		<p class="muted">Get a browser notification when someone @mentions you in a channel or sends you a direct message.</p>
 		<button onclick={requestNotificationPermission}>Enable notifications</button>
 	{:else if notificationPermission.value === 'denied'}
 		<p class="muted">

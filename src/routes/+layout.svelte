@@ -22,7 +22,14 @@
 		requestNotificationPermission,
 		syncNotificationPermission
 	} from '#lib/notification-permission.svelte.ts';
-	import { mentionNotification, shouldNotify, type MentionNotice } from '#lib/notifications.ts';
+	import {
+		directMessageNotification,
+		mentionNotification,
+		shouldNotify,
+		shouldNotifyDirectMessage,
+		type IncomingDirectMessage,
+		type MentionNotice
+	} from '#lib/notifications.ts';
 	import { connectRealtime, onRealtime } from '#lib/realtime-client.ts';
 	import { loadLastChannels, recordVisit } from '#lib/last-channel.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -47,6 +54,7 @@
 		if (userId === undefined) return;
 		const stopListening = onRealtime((event) => {
 			if (event.type === 'mention') notify(event.notice);
+			if (event.type === 'direct-message') notifyDirectMessage(event);
 			if (event.type === 'page') {
 				receivePage({ from: event.from, at: event.at });
 				notifyPage(event.from);
@@ -65,6 +73,20 @@
 		const view = { visible: document.visibilityState === 'visible', pathname: page.url.pathname };
 		if (!shouldNotify(mention, view)) return;
 		const { title, body, icon, url, tag } = mentionNotification(mention);
+		const n = new Notification(title, { body, tag, icon });
+		n.onclick = () => {
+			window.focus();
+			goto(url);
+			n.close();
+		};
+	}
+
+	/** A direct message to you notifies like a mention, unless you're looking at that conversation. */
+	function notifyDirectMessage(dm: IncomingDirectMessage) {
+		if (notificationPermission.value !== 'granted' || !data.user) return;
+		const view = { visible: document.visibilityState === 'visible', pathname: page.url.pathname };
+		if (!shouldNotifyDirectMessage(dm, data.user.id, view)) return;
+		const { title, body, icon, url, tag } = directMessageNotification(dm);
 		const n = new Notification(title, { body, tag, icon });
 		n.onclick = () => {
 			window.focus();
@@ -120,7 +142,7 @@
 			</div>
 			<div class="topbar-right">
 				{#if notificationPermission.value === 'default'}
-					<button class="notify-prompt" onclick={requestNotificationPermission} title="Get a notification when someone @mentions you">
+					<button class="notify-prompt" onclick={requestNotificationPermission} title="Get a notification when someone @mentions or messages you">
 						<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.5a4 4 0 0 0-4 4v2.7L2.6 11h10.8L12 8.2V5.5a4 4 0 0 0-4-4ZM6.3 12.5a1.8 1.8 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
 						<!-- On phones only the bell shows; the text stays for screen readers. -->
 						<span class="collapse-label">Enable notifications</span>

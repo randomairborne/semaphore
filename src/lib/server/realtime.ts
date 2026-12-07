@@ -12,7 +12,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { SESSION_COOKIE, validateSession } from './auth';
+import { SESSION_COOKIE, findPublicUserById, validateSession } from './auth';
 import { getChannelMessage, getDirectMessage, memberIds } from './chat';
 import type { DB } from './db';
 import { mentionNoticesForMessage } from './mentions';
@@ -102,7 +102,10 @@ export function publishChannelMessage(db: DB, hub: Hub, messageId: number): void
 export function publishDirectMessage(db: DB, hub: Hub, directMessageId: number): void {
 	try {
 		const { senderId, recipientId, message } = getDirectMessage(db, directMessageId);
-		hub.send([senderId, recipientId], { type: 'direct-message', senderId, recipientId, message });
+		// Who sent it (name and picture, never email), so the recipient's browser can notify them.
+		const sender = findPublicUserById(db, senderId);
+		if (!sender) throw new Error(`sender ${senderId} not found`);
+		hub.send([senderId, recipientId], { type: 'direct-message', senderId, recipientId, sender, message });
 	} catch (err) {
 		console.error('[realtime] could not push direct message', directMessageId, err);
 	}

@@ -1,5 +1,62 @@
 import { describe, expect, it } from 'vitest';
-import { mentionNotification, shouldNotify, type MentionNotice } from './notifications';
+import {
+	directMessageNotification,
+	directMessagePreview,
+	mentionNotification,
+	shouldNotify,
+	shouldNotifyDirectMessage,
+	type IncomingDirectMessage,
+	type MentionNotice
+} from './notifications';
+
+describe('direct message notifications', () => {
+	const dm = (message: Partial<IncomingDirectMessage['message']> = {}, sender = { avatar: null as string | null }): IncomingDirectMessage => ({
+		senderId: 7,
+		sender: { id: 7, handle: 'bob', displayName: 'Bob Baker', ...sender },
+		message: { id: 55, body: 'are you free?', invite: null, attachments: [], ...message }
+	});
+	const elsewhere = { visible: true, pathname: '/groups/1/channels/2' };
+
+	it('names the sender, previews the message, and opens the conversation', () => {
+		expect(directMessageNotification(dm())).toEqual({
+			title: 'Bob Baker',
+			body: 'are you free?',
+			icon: '/favicon.svg',
+			url: '/dm/7',
+			tag: 'semaphore-dm-55'
+		});
+	});
+
+	it("uses the sender's picture as the icon", () => {
+		expect(directMessageNotification(dm({}, { avatar: 'a'.repeat(32) })).icon).toBe(`/avatars/${'a'.repeat(32)}`);
+	});
+
+	it('previews invites, file-only messages and long text', () => {
+		expect(directMessagePreview(dm({ invite: { id: 1, groupId: 2, groupName: 'Crew', status: 'pending' } }).message)).toBe(
+			'Invited you to join Crew'
+		);
+		const file = { id: 1, name: 'a.png', size: 1, isImage: true, isAudio: false };
+		expect(directMessagePreview(dm({ body: '', attachments: [file] }).message)).toBe('Sent a file');
+		expect(directMessagePreview(dm({ body: ' ', attachments: [file, { ...file, id: 2 }] }).message)).toBe('Sent 2 files');
+		const long = directMessagePreview(dm({ body: 'x'.repeat(500) }).message);
+		expect(long).toHaveLength(140);
+		expect(long.endsWith('…')).toBe(true);
+		expect(directMessagePreview(dm({ body: 'two\n\nlines' }).message)).toBe('two lines');
+	});
+
+	it('notifies the recipient when they are elsewhere or the tab is hidden', () => {
+		expect(shouldNotifyDirectMessage(dm(), 1, elsewhere)).toBe(true);
+		expect(shouldNotifyDirectMessage(dm(), 1, { visible: false, pathname: '/dm/7' })).toBe(true);
+	});
+
+	it("stays quiet when you're already looking at that conversation", () => {
+		expect(shouldNotifyDirectMessage(dm(), 1, { visible: true, pathname: '/dm/7' })).toBe(false);
+	});
+
+	it('never notifies about your own message (echoed to your other tabs)', () => {
+		expect(shouldNotifyDirectMessage(dm(), 7, elsewhere)).toBe(false);
+	});
+});
 
 const notice: MentionNotice = {
 	id: 42,

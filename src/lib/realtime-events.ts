@@ -16,7 +16,7 @@ export type RealtimeEvent =
 	/** A new message in a channel: sent to every member of the group. */
 	| { type: 'channel-message'; groupId: number; channelId: number; message: Message }
 	/** A new direct message (including an invite): sent to both people in the conversation. */
-	| { type: 'direct-message'; senderId: number; recipientId: number; message: DirectMessage }
+	| { type: 'direct-message'; senderId: number; recipientId: number; sender: PublicUser; message: DirectMessage }
 	/** The receiving user was @mentioned. */
 	| { type: 'mention'; notice: MentionNotice }
 	/** Someone paged the receiving user: they're needed (shown as a full-screen alert). */

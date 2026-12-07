@@ -192,10 +192,13 @@ describe('publishDirectMessage', () => {
 			type: 'direct-message',
 			senderId: carol.id,
 			recipientId: alice.id,
+			// Who it's from, for the recipient's notification: name and picture, never email.
+			sender: { id: carol.id, handle: 'rt_carol', displayName: 'rt_carol', avatar: null },
 			message: expect.objectContaining({ id, body: 'hi alice', senderId: carol.id, invite: null })
 		};
 		expect(clients.carol.sent).toEqual([expected]);
 		expect(clients.alice.sent).toEqual([expected]);
+		expect(JSON.stringify(clients.alice.sent)).not.toMatch(/@example\.com|"email"/);
 		expect(clients.bob.sent).toEqual([]);
 	});
 	it('pushes an invite with its card details', () => {

@@ -229,6 +229,10 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - When a message is posted, each recorded mention is pushed to that user's sockets as a `mention` event (`mentionNoticesForMessage`, §6.9). Nothing is replayed: mentions made while you had no tab open never notify.
 - The root layout shows a browser `Notification` unless you're already viewing that channel. Permission is requested from a click: the top-bar button or Settings.
 - Every open tab gets the event, but they all use the same notification tag, so the browser shows one notification.
+- **Direct messages notify the same way:**
+  - The `direct-message` event carries the sender's `PublicUser`, so the recipient's tab can show their name and picture.
+  - The notification shows a one-line preview (`directMessagePreview`: text, "Invited you to join X", or "Sent N files") and links to the conversation.
+  - No notification for your own messages echoed to your other tabs, or when you're already viewing that conversation (`shouldNotifyDirectMessage`). Tag `semaphore-dm-<id>`.
 - Removed members stop receiving mentions from that group.
 
 ### 6.5 Group tab order
