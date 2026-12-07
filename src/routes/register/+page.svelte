@@ -1,14 +1,25 @@
 <script lang="ts">
+	import { HANDLE_INPUT_PATTERN } from '#lib/handle.ts';
+	import Logo from '#lib/components/Logo.svelte';
 	import type { PageProps } from './$types';
 	let { form }: PageProps = $props();
 </script>
 
-<svelte:head><title>Register</title></svelte:head>
+<svelte:head><title>Register · Semaphore</title></svelte:head>
 
 <main class="auth">
+	<div class="auth-brand"><Logo size={44} title={null} /><span>Semaphore</span></div>
 	<h1>Create an account</h1>
 	<form method="POST">
-		<label>Email <input name="email" type="email" autocomplete="email" required value={form?.email ?? ''} /></label>
+		<label>
+			Email <input name="email" type="email" autocomplete="email" required value={form?.email ?? ''} />
+			<small class="muted">Only used to log in. Nobody else can see it.</small>
+		</label>
+		<label>
+			Handle
+			<input name="handle" required minlength="3" maxlength="21" pattern={HANDLE_INPUT_PATTERN} autocomplete="username" value={form?.handle ?? ''} />
+			<small class="muted">How people find you, e.g. @ada_l. Letters, numbers and _.</small>
+		</label>
 		<label>Display name <input name="displayName" required maxlength="40" value={form?.displayName ?? ''} /></label>
 		<label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required /></label>
 		{#if form?.error}<p class="error">{form.error}</p>{/if}

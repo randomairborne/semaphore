@@ -40,12 +40,12 @@ export const actions: Actions = {
 		redirect(303, '/');
 	},
 	invite: async ({ request, params, locals }) => {
-		const email = formString(await request.formData(), 'email');
+		const handle = formString(await request.formData(), 'handle');
 		try {
-			const { invitee } = inviteToGroup(getDb(), locals.user!.id, parseId(params.groupId), email);
+			const { invitee } = inviteToGroup(getDb(), locals.user!.id, parseId(params.groupId), handle);
 			return { action: 'invite' as const, invited: invitee.displayName };
 		} catch (err) {
-			return failFrom(err, { action: 'invite', email });
+			return failFrom(err, { action: 'invite', handle });
 		}
 	}
 };

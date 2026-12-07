@@ -41,7 +41,7 @@ describe('transaction', () => {
 	it('commits on success', () => {
 		const db = openDb(':memory:');
 		transaction(db, () => {
-			db.prepare("INSERT INTO users (email, display_name, password_hash) VALUES ('a@b.co', 'a', 'x')").run();
+			db.prepare("INSERT INTO users (email, handle, display_name, password_hash) VALUES ('a@b.co', 'a', 'a', 'x')").run();
 		});
 		expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 1 });
 	});
@@ -50,7 +50,7 @@ describe('transaction', () => {
 		const db = openDb(':memory:');
 		expect(() =>
 			transaction(db, () => {
-				db.prepare("INSERT INTO users (email, display_name, password_hash) VALUES ('a@b.co', 'a', 'x')").run();
+				db.prepare("INSERT INTO users (email, handle, display_name, password_hash) VALUES ('a@b.co', 'a', 'a', 'x')").run();
 				throw new Error('boom');
 			})
 		).toThrow('boom');
@@ -98,7 +98,7 @@ describe('pragmas', () => {
 describe('ids', () => {
 	it('never reuses a deleted channel id, so stale links cannot point at a new channel', () => {
 		const db = openDb(':memory:');
-		db.prepare("INSERT INTO users (email, display_name, password_hash) VALUES ('a@b.co', 'a', 'x')").run();
+		db.prepare("INSERT INTO users (email, handle, display_name, password_hash) VALUES ('a@b.co', 'a', 'a', 'x')").run();
 		db.prepare("INSERT INTO groups (name, owner_id) VALUES ('g', 1)").run();
 		const add = (name: string) =>
 			Number(db.prepare('INSERT INTO channels (group_id, name) VALUES (1, ?)').run(name).lastInsertRowid);

@@ -1,9 +1,9 @@
-import type { User } from '#lib/server/types.ts';
+import type { Account } from '#lib/server/types.ts';
 
 declare global {
 	namespace App {
 		interface Locals {
-			user: User | null;
+			user: Account | null;
 			sessionToken: string | null;
 		}
 	}

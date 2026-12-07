@@ -7,7 +7,7 @@
 	let showMembers = $state(true);
 </script>
 
-<svelte:head><title>#{data.channel.name} · {data.group.name}</title></svelte:head>
+<svelte:head><title>#{data.channel.name} · {data.group.name} · Semaphore</title></svelte:head>
 
 <div class="channel-view">
 	<div class="chat">
@@ -46,7 +46,7 @@
 			<ul>
 				{#each data.members as m (m.id)}
 					<li>
-						<a href="/dm/{m.id}" title={m.email}>{m.displayName}</a>
+						<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
 						{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
 					</li>
 				{/each}

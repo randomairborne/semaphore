@@ -9,6 +9,7 @@ let counter = 0;
 export function makeUser(db: ReturnType<typeof openDb>, name = `user${++counter}`) {
 	return registerUser(db, {
 		email: `${name}@example.com`,
+		handle: name,
 		password: 'password123',
 		displayName: name
 	});

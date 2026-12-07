@@ -9,12 +9,18 @@ export const actions: Actions = {
 	default: async ({ request, cookies }) => {
 		const data = await request.formData();
 		const email = formString(data, 'email');
+		const handle = formString(data, 'handle');
 		const displayName = formString(data, 'displayName');
 		let userId: number;
 		try {
-			userId = registerUser(getDb(), { email, displayName, password: formString(data, 'password') }).id;
+			userId = registerUser(getDb(), {
+				email,
+				handle,
+				displayName,
+				password: formString(data, 'password')
+			}).id;
 		} catch (err) {
-			return failFrom(err, { email, displayName });
+			return failFrom(err, { email, handle, displayName });
 		}
 		setSessionCookie(cookies, createSession(getDb(), userId));
 		redirect(303, '/');

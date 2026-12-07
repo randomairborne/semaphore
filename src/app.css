@@ -50,7 +50,6 @@ button.icon:hover { color: var(--error); }
 .tab:hover { color: white; }
 .tab.active { color: white; border-bottom-color: var(--accent); }
 .tab.new { color: var(--muted); }
-.who { color: white; font-size: 0.9rem; }
 .workspace { min-height: 0; display: flex; flex-direction: column; }
 
 /* sidebar + main split, used by groups (channels) and DMs (conversations) */
@@ -104,3 +103,16 @@ button.icon:hover { color: var(--error); }
 	.split { grid-template-columns: 10rem 1fr; }
 	.members-panel { position: absolute; right: 0; top: 3rem; bottom: 0; box-shadow: -4px 0 12px rgb(0 0 0 / 0.08); }
 }
+
+/* branding */
+:root { --signal: #f5a524; }
+.brand { display: flex; align-items: center; gap: 0.5rem; color: white; font-weight: 650; letter-spacing: 0.01em; padding-right: 1rem; margin-right: 0.25rem; border-right: 1px solid #343a4d; }
+.brand span { font-size: 1.05rem; }
+.auth-brand { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1.25rem; color: var(--topbar); font-weight: 700; font-size: 1.4rem; }
+.auth small { font-size: 0.78rem; }
+.who { color: white; font-size: 0.9rem; padding: 0.3rem 0.5rem; border-radius: 6px; }
+.who:hover, .who.active { background: #343a4d; }
+.handle { color: var(--muted); font-size: 0.85em; }
+.who .handle { color: #9aa0b0; }
+.stack { display: grid; gap: 0.9rem; max-width: 24rem; }
+.stack label { display: grid; gap: 0.25rem; font-size: 0.9rem; }

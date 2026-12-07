@@ -6,7 +6,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>{data.group.name}</title></svelte:head>
+<svelte:head><title>{data.group.name} · Semaphore</title></svelte:head>
 
 <main class="padded">
 	<h1>{data.group.name}</h1>
@@ -16,7 +16,7 @@
 		<h2>Invite someone</h2>
 		<p class="muted">They'll get the invite as a direct message from you.</p>
 		<form method="POST" action="?/invite" use:enhance class="row">
-			<input name="email" type="email" placeholder="friend@example.com" required />
+			<input name="handle" placeholder="@handle" required aria-label="Handle to invite" />
 			<button>Invite</button>
 		</form>
 		{#if form?.action === 'invite'}
@@ -31,7 +31,7 @@
 			{#each data.members as m (m.id)}
 				<li>
 					<a href="/dm/{m.id}">{m.displayName}</a>
-					<span class="muted">{m.email}</span>
+					<span class="muted">@{m.handle}</span>
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
 				</li>
 			{/each}

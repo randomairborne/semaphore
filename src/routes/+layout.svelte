@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import Logo from '#lib/components/Logo.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -22,6 +23,7 @@
 {#if data.user}
 	<div class="app">
 		<header class="topbar">
+			<a href="/" class="brand" aria-label="Semaphore home"><Logo size={26} title={null} /><span>Semaphore</span></a>
 			<nav class="tabs" aria-label="Groups">
 				{#each data.groups as group (group.id)}
 					{@const href = `/groups/${group.id}`}
@@ -36,7 +38,9 @@
 					Messages
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
 				</a>
-				<span class="who">{data.user.displayName}</span>
+				<a href="/settings" class="who" class:active={isActive('/settings')} title="Profile settings">
+					{data.user.displayName} <span class="handle">@{data.user.handle}</span>
+				</a>
 				<form method="POST" action="/logout"><button class="link">Log out</button></form>
 			</div>
 		</header>

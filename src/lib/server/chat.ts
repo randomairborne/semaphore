@@ -1,6 +1,6 @@
 import { transaction, type DB } from './db';
-import { findUserByEmail, findUserById } from './auth';
-import { ChatError, type User } from './types';
+import { findPublicUserByHandle, findPublicUserById } from './auth';
+import { ChatError, type PublicUser } from './types';
 
 export const MAX_MESSAGE_LENGTH = 4000;
 
@@ -20,10 +20,7 @@ export interface Message {
 	createdAt: number;
 	author: { id: number; displayName: string };
 }
-export interface Member {
-	id: number;
-	email: string;
-	displayName: string;
+export interface Member extends PublicUser {
 	role: 'owner' | 'member';
 }
 export type InviteStatus = 'pending' | 'accepted' | 'declined';
@@ -35,7 +32,7 @@ export interface DirectMessage {
 	invite: { id: number; groupId: number; groupName: string; status: InviteStatus } | null;
 }
 export interface Conversation {
-	user: User;
+	user: PublicUser;
 	lastMessageAt: number;
 }
 
@@ -124,7 +121,7 @@ export function listMembers(db: DB, groupId: number, userId: number): Member[] {
 	getGroupForMember(db, groupId, userId);
 	return db
 		.prepare(
-			`SELECT u.id, u.email, u.display_name AS displayName, m.role FROM group_members m
+			`SELECT u.id, u.handle, u.display_name AS displayName, m.role FROM group_members m
 			 JOIN users u ON u.id = m.user_id
 			 WHERE m.group_id = ? ORDER BY m.role = 'owner' DESC, u.display_name COLLATE NOCASE`
 		)
@@ -254,9 +251,9 @@ export function postMessage(
 
 // ---- direct messages ------------------------------------------------------
 
-function requireOtherUser(db: DB, selfId: number, otherId: number): User {
+function requireOtherUser(db: DB, selfId: number, otherId: number): PublicUser {
 	if (selfId === otherId) throw new ChatError(400, "You can't message yourself.");
-	const other = findUserById(db, otherId);
+	const other = findPublicUserById(db, otherId);
 	if (!other) throw new ChatError(404, 'User not found.');
 	return other;
 }
@@ -282,7 +279,7 @@ export function sendDirectMessage(
 export function listConversations(db: DB, userId: number): Conversation[] {
 	const rows = db
 		.prepare(
-			`SELECT u.id, u.email, u.display_name, MAX(dm.created_at) AS last_at, MAX(dm.id) AS last_id
+			`SELECT u.id, u.handle, u.display_name, MAX(dm.created_at) AS last_at, MAX(dm.id) AS last_id
 			 FROM direct_messages dm
 			 JOIN users u ON u.id = CASE WHEN dm.sender_id = ? THEN dm.recipient_id ELSE dm.sender_id END
 			 WHERE dm.sender_id = ? OR dm.recipient_id = ?
@@ -290,12 +287,12 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 		)
 		.all(userId, userId, userId) as unknown as {
 		id: number;
-		email: string;
+		handle: string;
 		display_name: string;
 		last_at: number;
 	}[];
 	return rows.map((r) => ({
-		user: { id: r.id, email: r.email, displayName: r.display_name },
+		user: { id: r.id, handle: r.handle, displayName: r.display_name },
 		lastMessageAt: r.last_at
 	}));
 }
@@ -305,7 +302,7 @@ export function listDirectMessages(
 	userId: number,
 	otherId: number,
 	limit = 100
-): { other: User; messages: DirectMessage[] } {
+): { other: PublicUser; messages: DirectMessage[] } {
 	const other = requireOtherUser(db, userId, otherId);
 	const rows = db
 		.prepare(
@@ -347,18 +344,18 @@ export function listDirectMessages(
 // ---- invites --------------------------------------------------------------
 
 /**
- * Invite a user (by email) to a group. Any member may invite. The invite is delivered
+ * Invite a user (by handle) to a group. Any member may invite. The invite is delivered
  * as a direct message from the inviter that the invitee can accept or decline.
  */
 export function inviteToGroup(
 	db: DB,
 	inviterId: number,
 	groupId: number,
-	inviteeEmail: string
-): { inviteId: number; invitee: User } {
+	inviteeHandle: string
+): { inviteId: number; invitee: PublicUser } {
 	const group = getGroupForMember(db, groupId, inviterId);
-	const invitee = findUserByEmail(db, inviteeEmail);
-	if (!invitee) throw new ChatError(404, 'No user with that email.');
+	const invitee = findPublicUserByHandle(db, inviteeHandle);
+	if (!invitee) throw new ChatError(404, `No user called @${inviteeHandle.replace(/^@/, '')}.`);
 	if (invitee.id === inviterId) throw new ChatError(400, "You're already in this group.");
 	if (isMember(db, groupId, invitee.id)) {
 		throw new ChatError(409, `${invitee.displayName} is already a member.`);

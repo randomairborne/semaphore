@@ -91,7 +91,7 @@ describe('groups', () => {
 /** setup() plus bob as a regular (non-owner) member. */
 function setupWithMember() {
 	const ctx = setup();
-	const { inviteId } = inviteToGroup(ctx.db, ctx.alice.id, ctx.group.id, 'bob@example.com');
+	const { inviteId } = inviteToGroup(ctx.db, ctx.alice.id, ctx.group.id, 'bob');
 	respondToInvite(ctx.db, ctx.bob.id, inviteId, true);
 	return ctx;
 }
@@ -167,7 +167,7 @@ describe('deleteGroup', () => {
 	it('removes the group, its channels, messages, memberships and invites', () => {
 		const { db, alice, bob, carol, group, general } = setupWithMember();
 		postMessage(db, bob.id, group.id, general.id, 'hello');
-		inviteToGroup(db, alice.id, group.id, 'carol@example.com');
+		inviteToGroup(db, alice.id, group.id, 'carol');
 
 		deleteGroup(db, alice.id, group.id);
 
@@ -180,7 +180,7 @@ describe('deleteGroup', () => {
 	});
 	it('keeps invite DMs as plain messages', () => {
 		const { db, alice, carol, group } = setup();
-		inviteToGroup(db, alice.id, group.id, 'carol@example.com');
+		inviteToGroup(db, alice.id, group.id, 'carol');
 		deleteGroup(db, alice.id, group.id);
 		const [dm] = listDirectMessages(db, carol.id, alice.id).messages;
 		expect(dm.invite).toBeNull();
@@ -255,7 +255,7 @@ describe('direct messages', () => {
 describe('invites', () => {
 	it('delivers an invite as a DM from inviter to invitee', () => {
 		const { db, alice, bob, group } = setup();
-		const { inviteId, invitee } = inviteToGroup(db, alice.id, group.id, 'BOB@example.com');
+		const { inviteId, invitee } = inviteToGroup(db, alice.id, group.id, '@Bob');
 		expect(invitee.id).toBe(bob.id);
 		const [dm] = listDirectMessages(db, bob.id, alice.id).messages;
 		expect(dm.senderId).toBe(alice.id);
@@ -264,7 +264,7 @@ describe('invites', () => {
 	});
 	it('adds the invitee as a member on accept', () => {
 		const { db, alice, bob, group, general } = setup();
-		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob@example.com');
+		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob');
 		expect(respondToInvite(db, bob.id, inviteId, true)).toBe(group.id);
 		expect(isMember(db, group.id, bob.id)).toBe(true);
 		expect(listMembers(db, group.id, bob.id).find((m) => m.id === bob.id)?.role).toBe('member');
@@ -274,33 +274,33 @@ describe('invites', () => {
 	});
 	it('does not add the invitee on decline, and allows re-inviting later', () => {
 		const { db, alice, bob, group } = setup();
-		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob@example.com');
+		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob');
 		respondToInvite(db, bob.id, inviteId, false);
 		expect(isMember(db, group.id, bob.id)).toBe(false);
-		expect(() => inviteToGroup(db, alice.id, group.id, 'bob@example.com')).not.toThrow();
+		expect(() => inviteToGroup(db, alice.id, group.id, 'bob')).not.toThrow();
 	});
 	it('lets any member (not just the owner) invite', () => {
 		const { db, alice, bob, carol, group } = setup();
-		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob@example.com').inviteId, true);
-		expect(() => inviteToGroup(db, bob.id, group.id, 'carol@example.com')).not.toThrow();
+		respondToInvite(db, bob.id, inviteToGroup(db, alice.id, group.id, 'bob').inviteId, true);
+		expect(() => inviteToGroup(db, bob.id, group.id, 'carol')).not.toThrow();
 		expect(listDirectMessages(db, carol.id, bob.id).messages[0].invite?.groupId).toBe(group.id);
 	});
 	it('rejects invites from non-members', () => {
 		const { db, bob, group } = setup();
-		expect(() => inviteToGroup(db, bob.id, group.id, 'carol@example.com')).toThrow(status(404));
+		expect(() => inviteToGroup(db, bob.id, group.id, 'carol')).toThrow(status(404));
 	});
 	it('rejects unknown emails, self-invites, existing members and duplicate pending invites', () => {
 		const { db, alice, bob, group } = setup();
-		expect(() => inviteToGroup(db, alice.id, group.id, 'ghost@example.com')).toThrow(status(404));
-		expect(() => inviteToGroup(db, alice.id, group.id, 'alice@example.com')).toThrow(status(400));
-		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob@example.com');
-		expect(() => inviteToGroup(db, alice.id, group.id, 'bob@example.com')).toThrow(status(409));
+		expect(() => inviteToGroup(db, alice.id, group.id, 'ghost')).toThrow(status(404));
+		expect(() => inviteToGroup(db, alice.id, group.id, 'alice')).toThrow(status(400));
+		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob');
+		expect(() => inviteToGroup(db, alice.id, group.id, 'bob')).toThrow(status(409));
 		respondToInvite(db, bob.id, inviteId, true);
-		expect(() => inviteToGroup(db, alice.id, group.id, 'bob@example.com')).toThrow(status(409));
+		expect(() => inviteToGroup(db, alice.id, group.id, 'bob')).toThrow(status(409));
 	});
 	it('only lets the invitee respond, and only once', () => {
 		const { db, alice, bob, carol, group } = setup();
-		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob@example.com');
+		const { inviteId } = inviteToGroup(db, alice.id, group.id, 'bob');
 		expect(() => respondToInvite(db, carol.id, inviteId, true)).toThrow(status(404));
 		expect(() => respondToInvite(db, alice.id, inviteId, true)).toThrow(status(404));
 		respondToInvite(db, bob.id, inviteId, true);

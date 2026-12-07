@@ -1,7 +1,16 @@
-export interface User {
+/**
+ * What anyone may know about another user. This is the ONLY shape used to describe
+ * someone other than the logged-in user; it deliberately has no email.
+ */
+export interface PublicUser {
 	id: number;
-	email: string;
+	handle: string;
 	displayName: string;
+}
+
+/** The logged-in user's own account. Never return this for anyone else. */
+export interface Account extends PublicUser {
+	email: string;
 }
 
 /** Domain error carrying an HTTP status; translated to `fail`/`error` at the route boundary. */

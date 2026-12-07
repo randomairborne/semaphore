@@ -4,12 +4,15 @@ import {
 	authenticate,
 	createSession,
 	deleteSession,
-	findUserByEmail,
-	findUserById,
+	findPublicUserByHandle,
+	findPublicUserById,
 	hashPassword,
+	normalizeHandle,
 	registerUser,
+	updateProfile,
 	validateDisplayName,
 	validateEmail,
+	validateHandle,
 	validatePassword,
 	validateSession,
 	verifyPassword
@@ -17,7 +20,12 @@ import {
 import { ChatError } from './types';
 import { testDb } from './test-utils';
 
-const input = { email: 'Alice@Example.com', password: 'hunter2hunter2', displayName: 'Alice' };
+const input = {
+	email: 'Alice@Example.com',
+	handle: 'Alice_1',
+	password: 'hunter2hunter2',
+	displayName: 'Alice'
+};
 
 describe('validation', () => {
 	it('normalizes valid emails', () => {
@@ -27,6 +35,16 @@ describe('validation', () => {
 		'rejects invalid email %j',
 		(email) => {
 			expect(() => validateEmail(email)).toThrow(ChatError);
+		}
+	);
+	it('normalizes handles: strips a leading @, trims, lowercases', () => {
+		expect(normalizeHandle('  @Bob_99 ')).toBe('bob_99');
+		expect(validateHandle('@Bob_99')).toBe('bob_99');
+	});
+	it.each(['', 'ab', 'a'.repeat(21), 'has space', 'dash-ed', 'émile', 'a@b.co'])(
+		'rejects invalid handle %j',
+		(handle) => {
+			expect(() => validateHandle(handle)).toThrow(ChatError);
 		}
 	);
 	it('requires passwords of at least 8 characters', () => {
@@ -55,18 +73,25 @@ describe('password hashing', () => {
 });
 
 describe('registerUser / authenticate', () => {
-	it('registers with a normalized email and logs in case-insensitively', () => {
+	it('registers with a normalized email and handle and logs in case-insensitively', () => {
 		const db = testDb();
 		const user = registerUser(db, input);
-		expect(user).toMatchObject({ email: 'alice@example.com', displayName: 'Alice' });
+		expect(user).toMatchObject({ email: 'alice@example.com', handle: 'alice_1', displayName: 'Alice' });
 		expect(authenticate(db, 'ALICE@example.com', input.password)).toEqual(user);
 	});
 	it('rejects a duplicate email with 409', () => {
 		const db = testDb();
 		registerUser(db, input);
-		expect(() => registerUser(db, { ...input, email: 'alice@EXAMPLE.com' })).toThrow(
-			expect.objectContaining({ status: 409 })
-		);
+		expect(() =>
+			registerUser(db, { ...input, email: 'alice@EXAMPLE.com', handle: 'other' })
+		).toThrow(expect.objectContaining({ status: 409 }));
+	});
+	it('rejects a duplicate handle (case-insensitive) with 409', () => {
+		const db = testDb();
+		registerUser(db, input);
+		expect(() =>
+			registerUser(db, { ...input, email: 'other@example.com', handle: '@ALICE_1' })
+		).toThrow(expect.objectContaining({ status: 409, message: '@alice_1 is taken.' }));
 	});
 	it('returns null for a wrong password or unknown email', () => {
 		const db = testDb();
@@ -74,12 +99,50 @@ describe('registerUser / authenticate', () => {
 		expect(authenticate(db, input.email, 'wrong-password')).toBeNull();
 		expect(authenticate(db, 'nobody@example.com', input.password)).toBeNull();
 	});
-	it('finds users by email and id', () => {
+});
+
+describe('public user lookups', () => {
+	it('find users by handle or id without exposing their email', () => {
 		const db = testDb();
 		const user = registerUser(db, input);
-		expect(findUserByEmail(db, ' alice@example.com ')).toEqual(user);
-		expect(findUserById(db, user.id)).toEqual(user);
-		expect(findUserById(db, 999)).toBeNull();
+		const expected = { id: user.id, handle: 'alice_1', displayName: 'Alice' };
+		expect(findPublicUserByHandle(db, ' @ALICE_1 ')).toEqual(expected);
+		expect(findPublicUserById(db, user.id)).toEqual(expected);
+		expect(findPublicUserByHandle(db, 'nobody')).toBeNull();
+		expect(findPublicUserById(db, 999)).toBeNull();
+	});
+	it('cannot look users up by email', () => {
+		const db = testDb();
+		registerUser(db, input);
+		expect(findPublicUserByHandle(db, 'alice@example.com')).toBeNull();
+	});
+});
+
+describe('updateProfile', () => {
+	it('changes handle and display name', () => {
+		const db = testDb();
+		const user = registerUser(db, input);
+		const updated = updateProfile(db, user.id, { handle: '@NewName', displayName: ' Al ' });
+		expect(updated).toEqual({ ...user, handle: 'newname', displayName: 'Al' });
+		expect(findPublicUserByHandle(db, 'alice_1')).toBeNull();
+		expect(findPublicUserByHandle(db, 'newname')?.id).toBe(user.id);
+	});
+	it('allows keeping your own handle, including changing its case', () => {
+		const db = testDb();
+		const user = registerUser(db, input);
+		expect(updateProfile(db, user.id, { handle: 'ALICE_1', displayName: 'A' }).handle).toBe('alice_1');
+	});
+	it("rejects someone else's handle and invalid input", () => {
+		const db = testDb();
+		const user = registerUser(db, input);
+		registerUser(db, { ...input, email: 'bob@example.com', handle: 'bob' });
+		expect(() => updateProfile(db, user.id, { handle: 'Bob', displayName: 'A' })).toThrow(
+			expect.objectContaining({ status: 409 })
+		);
+		expect(() => updateProfile(db, user.id, { handle: 'x', displayName: 'A' })).toThrow(
+			expect.objectContaining({ status: 400 })
+		);
+		expect(findPublicUserById(db, user.id)?.handle).toBe('alice_1');
 	});
 });
 

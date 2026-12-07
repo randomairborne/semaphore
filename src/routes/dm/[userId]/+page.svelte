@@ -7,12 +7,12 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>{data.other.displayName}</title></svelte:head>
+<svelte:head><title>{data.other.displayName} · Semaphore</title></svelte:head>
 
 <div class="chat">
 	<header class="chat-header">
 		<h1>{data.other.displayName}</h1>
-		<span class="muted">{data.other.email}</span>
+		<span class="muted">@{data.other.handle}</span>
 	</header>
 
 	<ol class="messages">

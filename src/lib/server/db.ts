@@ -7,7 +7,8 @@ export type DB = DatabaseSync;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY,
-	email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	email TEXT NOT NULL UNIQUE COLLATE NOCASE, -- private: only ever shown to its owner
+	handle TEXT NOT NULL UNIQUE COLLATE NOCASE, -- public, user-chosen, unique within the app
 	display_name TEXT NOT NULL,
 	password_hash TEXT NOT NULL,
 	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)

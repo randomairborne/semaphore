@@ -1,11 +1,13 @@
-# Chat app
+# Semaphore
 
-A small SvelteKit 3 chat app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
+Semaphore is a small SvelteKit 3 chat app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
 - Users register and log in with **email + password**. Passwords are hashed with scrypt, and sessions use httpOnly cookies.
+- Everyone picks a unique **@handle**, which they can change under Settings. Handles are how people find each other: invites and new DMs work by handle only.
+- **Emails are private.** Only the account owner ever sees their own email. Functions that describe other users return `PublicUser` (`id`, `handle`, `displayName`), which has no email field. `src/lib/server/privacy.test.ts` checks this.
 - Any user can create a **group**, which appears as a tab across the top. Each new group gets a `#general` channel. Channels run down the left, and an open channel shows a panel of its members.
 - The group's creator can add and delete **channels** (a group always keeps at least one) and delete the whole group.
-- Any group member can **invite** another user by email. The invite arrives as a **direct message** that the invitee can accept or decline.
+- Any group member can **invite** another user by handle. The invite arrives as a **direct message** that the invitee can accept or decline.
 - New messages show up through polling (`refreshAll()` every 3s while the tab is visible).
 
 ## Commands
@@ -25,7 +27,8 @@ npm run build && ORIGIN=http://localhost:3000 npm start
 | Path | Purpose |
 | --- | --- |
 | `src/lib/server/db.ts` | Schema and connection (`openDb(':memory:')` in tests) |
-| `src/lib/server/auth.ts` | Users, password hashing, sessions |
+| `src/lib/server/auth.ts` | Accounts, handles, password hashing, sessions |
+| `src/lib/components/Logo.svelte` | Semaphore logo (also `static/favicon.svg`) |
 | `src/lib/server/chat.ts` | Groups, channels, messages, DMs, invites, plus permission checks |
 | `src/lib/server/http.ts` | Maps `ChatError` to SvelteKit `error()`/`fail()` |
 | `src/hooks.server.ts` | Session lookup and the auth guard |

@@ -4,7 +4,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>Chat</title></svelte:head>
+<svelte:head><title>Semaphore</title></svelte:head>
 
 <main class="padded">
 	<h1>Welcome, {data.user?.displayName}</h1>
