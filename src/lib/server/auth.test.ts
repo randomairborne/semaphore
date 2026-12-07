@@ -212,7 +212,7 @@ describe('public user lookups', () => {
 	it('find users by handle or id without exposing their email', async () => {
 		const db = testDb();
 		const user = await registerUser(db, input);
-		const expected = { id: user.id, handle: 'alice_1', displayName: 'Alice' };
+		const expected = { id: user.id, handle: 'alice_1', displayName: 'Alice', avatar: null };
 		expect(findPublicUserByHandle(db, ' @ALICE_1 ')).toEqual(expected);
 		expect(findPublicUserById(db, user.id)).toEqual(expected);
 		expect(findPublicUserByHandle(db, 'nobody')).toBeNull();

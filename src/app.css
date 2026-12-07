@@ -117,10 +117,30 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .composer > button { height: var(--composer-h); flex-shrink: 0; }
 .chat > .error, .composer-error { padding: 0 var(--chat-pad); margin: 0.25rem 0 0.5rem; }
 
+/* profile pictures (Avatar.svelte): an image, or initials on the person's colour */
+.avatar { display: inline-block; flex-shrink: 0; border-radius: 50%; object-fit: cover; background: var(--accent-soft); vertical-align: middle; }
+.avatar-initials { display: inline-grid; place-items: center; color: white; font-weight: 700; line-height: 1; letter-spacing: 0.02em; user-select: none; }
+/* messages: picture on the left, the rest beside it */
+.messages li.msg { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.65rem; align-items: start; }
+.messages li.msg > .avatar { margin-top: 0.1rem; }
+.who { display: inline-flex; align-items: center; gap: 0.45rem; }
+.sidebar li a.with-avatar { display: flex; align-items: center; gap: 0.45rem; }
+.with-avatar .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-settings { display: flex; gap: 1.1rem; align-items: center; margin-bottom: 1.5rem; }
+.avatar-settings h2 { margin-top: 0; }
+.avatar-controls { display: grid; gap: 0.5rem; }
+.avatar-controls form { margin: 0; }
+/* a <label> wrapping a hidden file input, styled as the primary button */
+.button-like { display: inline-block; padding: 0.45rem 0.9rem; border-radius: 6px; background: var(--accent); color: white; cursor: pointer; }
+.button-like:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-header > .avatar { margin-right: -0.25rem; }
+.members-panel li .avatar, .member-list li .avatar { margin-right: 0.15rem; }
+
 /* home page: direct message list */
 .conversations { list-style: none; padding: 0; margin: 0 0 0.9rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .conversations li + li { border-top: 1px solid var(--border); }
-.conversations a { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem 0.8rem; color: inherit; text-decoration: none; min-width: 0; }
+.conversations a { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.8rem; color: inherit; text-decoration: none; min-width: 0; }
+.convo-text { display: flex; flex-direction: column; gap: 0.15rem; flex: 1; min-width: 0; }
 .conversations a:hover, .conversations a:focus-visible { background: #f1f2f5; }
 .convo-head { display: flex; gap: 0.5rem; align-items: baseline; }
 .convo-head time { margin-left: auto; color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
@@ -161,7 +181,7 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .members-panel h2 { margin: 0; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .members-panel ul { list-style: none; padding: 0; margin: 0; }
 .members-panel li { padding: 0.25rem 0.4rem; display: flex; align-items: center; gap: 0.3rem; }
-.members-panel a { color: inherit; }
+.members-panel a { color: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .members-panel a:hover { color: var(--accent); }
 /* creator-only remove button, at the end of the row; faint until the row is hovered or focused */
 .member-remove { margin-left: auto; }
@@ -287,7 +307,8 @@ code, pre, kbd { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; 
 	.collapse-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 	.label-long { display: none; }
 	.label-short { display: inline; }
-	.who { min-width: 0; max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.who { min-width: 0; max-width: 9rem; }
+	.who-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.who .handle { display: none; }
 
 	/* group tabs: a bar fixed along the bottom, clear of the home indicator */

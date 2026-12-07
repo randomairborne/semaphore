@@ -152,7 +152,7 @@ describe('publishChannelMessage', () => {
 					type: 'channel-message',
 					groupId: group.id,
 					channelId: general.id,
-					message: expect.objectContaining({ id, body: 'hello crew', author: { id: alice.id, displayName: 'rt_alice' } })
+					message: expect.objectContaining({ id, body: 'hello crew', author: { id: alice.id, displayName: 'rt_alice', avatar: null } })
 				}
 			]);
 		}

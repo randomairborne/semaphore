@@ -111,7 +111,7 @@ export function listInviteLinks(db: DB, userId: number, groupId: number, now = D
 	const rows = db
 		.prepare(
 			`SELECT l.id, l.token, l.created_at, l.expires_at, l.uses, l.max_uses,
-			        u.id AS user_id, u.handle, u.display_name
+			        u.id AS user_id, u.handle, u.display_name, u.avatar_name
 			 FROM invite_links l JOIN users u ON u.id = l.created_by
 			 WHERE l.group_id = ? AND ${USABLE}
 			 ORDER BY l.id DESC`
@@ -126,6 +126,7 @@ export function listInviteLinks(db: DB, userId: number, groupId: number, now = D
 		user_id: number;
 		handle: string;
 		display_name: string;
+		avatar_name: string | null;
 	}[];
 	return rows.map((r) => ({
 		id: r.id,
@@ -134,7 +135,7 @@ export function listInviteLinks(db: DB, userId: number, groupId: number, now = D
 		expiresAt: r.expires_at,
 		uses: r.uses,
 		maxUses: r.max_uses,
-		creator: { id: r.user_id, handle: r.handle, displayName: r.display_name },
+		creator: { id: r.user_id, handle: r.handle, displayName: r.display_name, avatar: r.avatar_name },
 		canRevoke: r.user_id === userId || group.ownerId === userId
 	}));
 }
@@ -157,7 +158,7 @@ export function previewInviteLink(db: DB, token: string, now = Date.now()): Invi
 	const link = findActiveLink(db, token, now);
 	if (!link) return null;
 	const inviter = db
-		.prepare('SELECT id, handle, display_name AS displayName FROM users WHERE id = ?')
+		.prepare('SELECT id, handle, display_name AS displayName, avatar_name AS avatar FROM users WHERE id = ?')
 		.get(link.created_by) as unknown as PublicUser;
 	return { groupId: link.group_id, groupName: link.group_name, inviter: { ...inviter } };
 }

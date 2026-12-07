@@ -72,9 +72,9 @@ export function removeStoredFiles(dir: string, storedNames: Iterable<string>): v
 }
 
 /**
- * Delete files in `dir` that no attachment refers to: leftovers from crashes or interrupted
- * uploads. Only files that look like ours are considered, and only once they're older than
- * `minAgeMs`, so an upload that's still being saved is never swept away.
+ * Delete files in `dir` that no attachment or profile picture refers to: leftovers from crashes
+ * or interrupted uploads. Only files that look like ours are considered, and only once they're
+ * older than `minAgeMs`, so an upload that's still being saved is never swept away.
  */
 export function sweepOrphanUploads(db: DB, dir: string, minAgeMs = 60 * 60 * 1000, now = Date.now()): string[] {
 	let names: string[];
@@ -83,7 +83,10 @@ export function sweepOrphanUploads(db: DB, dir: string, minAgeMs = 60 * 60 * 100
 	} catch {
 		return [];
 	}
-	const known = db.prepare('SELECT 1 FROM attachments WHERE stored_name = ?');
+	const knownQuery = db.prepare(
+		'SELECT 1 FROM attachments WHERE stored_name = ? UNION ALL SELECT 1 FROM users WHERE avatar_name = ?'
+	);
+	const known = { get: (name: string) => knownQuery.get(name, name) };
 	const removed: string[] = [];
 	for (const name of names) {
 		const stored = name.endsWith(PARTIAL_SUFFIX) ? name.slice(0, -PARTIAL_SUFFIX.length) : name;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import DrawerScrim from '#lib/components/DrawerScrim.svelte';
 	import { DRAWER_IDS } from '#lib/drawer.ts';
 	import { drawer } from '#lib/drawer.svelte.ts';
@@ -17,7 +18,11 @@
 		<ul>
 			{#each data.conversations as convo (convo.user.id)}
 				{@const href = `/dm/${convo.user.id}`}
-				<li><a {href} class:active={page.url.pathname === href}>{convo.user.displayName} <span class="handle">@{convo.user.handle}</span></a></li>
+				<li>
+					<a {href} class="with-avatar" class:active={page.url.pathname === href}
+						><Avatar user={convo.user} size={22} /><span class="name">{convo.user.displayName} <span class="handle">@{convo.user.handle}</span></span></a
+					>
+				</li>
 			{:else}
 				<li class="muted">No conversations yet</li>
 			{/each}

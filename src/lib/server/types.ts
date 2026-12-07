@@ -6,6 +6,8 @@ export interface PublicUser {
 	id: number;
 	handle: string;
 	displayName: string;
+	/** Their profile picture's stored name (served at /avatars/<name>), or null for initials. */
+	avatar: string | null;
 }
 
 /** The logged-in user's own account. Never return this for anyone else. */

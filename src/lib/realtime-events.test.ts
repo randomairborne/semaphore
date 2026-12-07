@@ -14,7 +14,7 @@ const channelEvent: RealtimeEvent = {
 	type: 'channel-message',
 	groupId: 1,
 	channelId: 2,
-	message: { id: 5, body: 'hi', createdAt: 0, author: { id: 1, displayName: 'A' }, attachments: [] }
+	message: { id: 5, body: 'hi', createdAt: 0, author: { id: 1, displayName: 'A', avatar: null }, attachments: [] }
 };
 const dmEvent: RealtimeEvent = {
 	type: 'direct-message',

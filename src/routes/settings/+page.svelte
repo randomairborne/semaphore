@@ -5,17 +5,69 @@
 		notificationPermission,
 		requestNotificationPermission
 	} from '#lib/notification-permission.svelte.ts';
+	import type { SubmitFunction } from '$app/forms';
+	import Avatar from '#lib/components/Avatar.svelte';
+	import { shrinkAvatar } from '#lib/avatar-resize.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	const user = $derived(data.user!);
+	const formError = (action: string) => (form && 'action' in form && form.action === action && 'error' in form ? form.error : null);
+
+	let uploading = $state(false);
+	/** Crop and shrink the chosen picture in the browser before it's uploaded. */
+	const submitAvatar: SubmitFunction = async ({ formData, cancel }) => {
+		const file = formData.get('avatar');
+		if (!(file instanceof File) || file.size === 0) return cancel();
+		formData.set('avatar', await shrinkAvatar(file));
+		uploading = true;
+		return async ({ update }) => {
+			uploading = false;
+			await update();
+		};
+	};
 </script>
 
 <svelte:head><title>Settings · Semaphore</title></svelte:head>
 
 <main class="padded">
 	<h1>Your profile</h1>
-	<form method="POST" use:enhance={() => ({ update }) => update({ reset: false })} class="stack">
+
+	<section class="avatar-settings" aria-labelledby="avatar-heading">
+		<Avatar {user} size={88} />
+		<div class="avatar-controls">
+			<h2 id="avatar-heading">Profile picture</h2>
+			{#if data.avatars.enabled}
+				<div class="row">
+					<form method="POST" action="?/avatar" enctype="multipart/form-data" use:enhance={submitAvatar}>
+						<!-- Choosing a picture uploads it straight away; the button covers browsers without JavaScript. -->
+						<label class="button-like">
+							{uploading ? 'Uploading…' : user.avatar ? 'Change picture' : 'Upload a picture'}
+							<input
+								class="visually-hidden"
+								type="file"
+								name="avatar"
+								accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+								onchange={(e) => e.currentTarget.form?.requestSubmit()}
+							/>
+						</label>
+						<noscript><button>Upload</button></noscript>
+					</form>
+					{#if user.avatar}
+						<form method="POST" action="?/removeAvatar" use:enhance>
+							<button class="secondary">Remove</button>
+						</form>
+					{/if}
+				</div>
+				<small class="muted">PNG, JPEG, GIF, WebP or AVIF. It's cropped to a square. Everyone you chat with sees it.</small>
+				{#if formError('avatar')}<p class="error" role="alert">{formError('avatar')}</p>{/if}
+			{:else}
+				<p class="muted">Profile pictures are turned off on this server, so people see your initials.</p>
+			{/if}
+		</div>
+	</section>
+
+	<form method="POST" action="?/profile" use:enhance={() => ({ update }) => update({ reset: false })} class="stack">
 		<label>
 			Handle
 			<input
@@ -34,7 +86,7 @@
 		</label>
 		<div class="row">
 			<button>Save</button>
-			{#if form?.error}<span class="error">{form.error}</span>{/if}
+			{#if formError('profile')}<span class="error">{formError('profile')}</span>{/if}
 			{#if form && 'saved' in form}<span class="success">Saved.</span>{/if}
 		</div>
 	</form>

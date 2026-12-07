@@ -7,6 +7,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import { runBy } from '#lib/about.ts';
 	import GroupTabs from '#lib/components/GroupTabs.svelte';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
@@ -54,8 +55,8 @@
 		if (notificationPermission.value !== 'granted') return;
 		const view = { visible: document.visibilityState === 'visible', pathname: page.url.pathname };
 		if (!shouldNotify(mention, view)) return;
-		const { title, body, url, tag } = mentionNotification(mention);
-		const n = new Notification(title, { body, tag, icon: '/favicon.svg' });
+		const { title, body, icon, url, tag } = mentionNotification(mention);
+		const n = new Notification(title, { body, tag, icon });
 		n.onclick = () => {
 			window.focus();
 			goto(url);
@@ -106,7 +107,7 @@
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
 				</a>
 				<a href="/settings" class="who" class:active={isActive('/settings')} title="Profile settings">
-					{data.user.displayName} <span class="handle">@{data.user.handle}</span>
+					<Avatar user={data.user} size={24} /><span class="who-name">{data.user.displayName} <span class="handle">@{data.user.handle}</span></span>
 				</a>
 				<form method="POST" action="/logout"><button class="link">Log out</button></form>
 			</div>

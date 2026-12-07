@@ -8,7 +8,7 @@ const notice: MentionNotice = {
 	groupName: 'Book Club',
 	channelId: 9,
 	channelName: 'books',
-	author: { id: 1, handle: 'alice', displayName: 'Alice' },
+	author: { id: 1, handle: 'alice', displayName: 'Alice', avatar: null },
 	preview: 'hey @bob',
 	createdAt: 0
 };
@@ -18,9 +18,17 @@ describe('mentionNotification', () => {
 		expect(mentionNotification(notice)).toEqual({
 			title: 'Alice mentioned you in #books',
 			body: 'Book Club: hey @bob',
+			icon: '/favicon.svg',
 			url: '/groups/3/channels/9',
 			tag: 'semaphore-mention-42'
 		});
+	});
+});
+
+describe('notification icon', () => {
+	it("uses the mentioner's profile picture when they have one", () => {
+		const withPicture = { ...notice, author: { ...notice.author, avatar: 'a'.repeat(32) } };
+		expect(mentionNotification(withPicture).icon).toBe(`/avatars/${'a'.repeat(32)}`);
 	});
 });
 

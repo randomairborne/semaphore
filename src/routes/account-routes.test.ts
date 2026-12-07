@@ -1,15 +1,18 @@
 /** Login, signup, logout and settings, called the way SvelteKit calls them. */
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_COOKIE, createSession, validateSession } from '#lib/server/auth.ts';
+import { SESSION_COOKIE, createSession, findPublicUserById, validateSession } from '#lib/server/auth.ts';
 import { createGroup } from '#lib/server/chat.ts';
 import { createInviteLink } from '#lib/server/invite-links.ts';
-import { event, failMessage, fakeCookies, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
-import { disposeInstance, freshInstance, getDb } from '#lib/server/test-instance.ts';
+import { ORIGIN, event, failMessage, fakeCookies, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
+import { disposeInstance, freshInstance, getConfig, getDb } from '#lib/server/test-instance.ts';
 import { TEST_PASSWORD, makeUser } from '#lib/server/test-utils.ts';
 import * as login from './login/+page.server';
 import * as logout from './logout/+page.server';
 import * as register from './register/+page.server';
 import * as settings from './settings/+page.server';
+import * as avatar from './avatars/[name]/+server';
 
 vi.mock('$app/env', () => ({ dev: false, building: false }));
 vi.mock('#lib/server/instance.ts', () => import('#lib/server/test-instance.ts'));
@@ -152,13 +155,105 @@ describe('/logout', () => {
 	});
 });
 
+describe('profile pictures (settings + /avatars)', () => {
+	/** A real 1×1 PNG: the server checks the bytes, not the name or the claimed type. */
+	const PNG = Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+		'base64'
+	);
+	const upload = (user: ReturnType<typeof makeUser>, file: File) => {
+		const body = new FormData();
+		body.append('avatar', file);
+		const request = new Request(`${ORIGIN}/settings?/avatar`, { method: 'POST', body, headers: { origin: ORIGIN } });
+		return outcome(() => settings.actions.avatar(event({ user, request })));
+	};
+	const stored = () => readdirSync(getConfig().uploads.directory);
+	const avatarOf = (id: number) => findPublicUserById(getDb(), id)!.avatar;
+	const serve = (user: ReturnType<typeof makeUser>, name: string) =>
+		outcome(() => avatar.GET(event({ user, params: { name } })));
+
+	it('uploads a picture, which anyone logged in can then load', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const bob = makeUser(getDb(), 'bob');
+		expect(await upload(ada, new File([PNG], 'me.png', { type: 'image/png' }))).toEqual({
+			kind: 'ok',
+			value: { action: 'avatar' }
+		});
+		const name = avatarOf(ada.id)!;
+		expect(stored()).toEqual([name]);
+		const served = await serve(bob, name);
+		const res = (served as { value: Response }).value;
+		expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+		expect(res.headers.get('content-type')).toBe('image/png');
+		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+	});
+
+	it('replacing a picture deletes the old file, and its old URL stops working', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		await upload(ada, new File([PNG], 'one.png'));
+		const first = avatarOf(ada.id)!;
+		await upload(ada, new File([PNG], 'two.png'));
+		const second = avatarOf(ada.id)!;
+		expect(second).not.toBe(first);
+		expect(stored()).toEqual([second]);
+		expect(await serve(ada, first)).toMatchObject({ kind: 'error', status: 404 });
+	});
+
+	it('refuses something that is not an image, keeping nothing (even if it claims to be one)', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const result = await upload(ada, new File(['<svg onload="alert(1)"/>'], 'x.png', { type: 'image/png' }));
+		expect(result).toMatchObject({ kind: 'fail', status: 400, data: { action: 'avatar' } });
+		expect(stored()).toEqual([]);
+		expect(avatarOf(ada.id)).toBeNull();
+	});
+
+	it('refuses an upload with no file chosen', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const body = new FormData();
+		const request = new Request(`${ORIGIN}/settings?/avatar`, { method: 'POST', body, headers: { origin: ORIGIN } });
+		expect(await outcome(() => settings.actions.avatar(event({ user: ada, request })))).toMatchObject({
+			kind: 'fail',
+			status: 400
+		});
+	});
+
+	it('refuses pictures when the server has uploads turned off, and says so on the page', async () => {
+		freshInstance((c) => (c.uploads.enabled = false));
+		const ada = makeUser(getDb(), 'ada');
+		const result = await upload(ada, new File([PNG], 'me.png'));
+		expect(result).toMatchObject({ kind: 'fail', status: 403 });
+		expect(failMessage(result)).toMatch(/turned off/);
+		expect(await okValue(() => settings.load(event({ user: ada })))).toMatchObject({ avatars: { enabled: false } });
+	});
+
+	it('removing the picture deletes the file and goes back to initials', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		await upload(ada, new File([PNG], 'me.png'));
+		expect(await okValue(() => settings.actions.removeAvatar(event({ user: ada })))).toEqual({ action: 'removeAvatar' });
+		expect(avatarOf(ada.id)).toBeNull();
+		expect(stored()).toEqual([]);
+	});
+
+	it('404s for names that are nobody’s picture, and if the file has gone missing', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		expect(await serve(ada, 'f'.repeat(32))).toMatchObject({ kind: 'error', status: 404 });
+		expect(await serve(ada, '..%2Fconfig.toml')).toMatchObject({ kind: 'error', status: 404 });
+		await upload(ada, new File([PNG], 'me.png'));
+		rmSync(join(getConfig().uploads.directory, avatarOf(ada.id)!));
+		expect(await serve(ada, avatarOf(ada.id)!)).toMatchObject({ kind: 'error', status: 404 });
+	});
+});
+
 describe('POST /settings', () => {
 	const submit = (user: ReturnType<typeof makeUser>, f: Record<string, string>) =>
-		outcome(() => settings.actions.default(event({ user, request: formRequest('/settings', f) })));
+		outcome(() => settings.actions.profile(event({ user, request: formRequest('/settings?/profile', f) })));
 
 	it('saves a new handle and display name', async () => {
 		const ada = makeUser(getDb(), 'ada');
-		expect(await submit(ada, { handle: '@Ada_L', displayName: ' Ada L ' })).toEqual({ kind: 'ok', value: { saved: true } });
+		expect(await submit(ada, { handle: '@Ada_L', displayName: ' Ada L ' })).toEqual({
+			kind: 'ok',
+			value: { action: 'profile', saved: true }
+		});
 		const row = getDb().prepare('SELECT handle, display_name FROM users WHERE id = ?').get(ada.id);
 		expect(row).toEqual({ handle: 'ada_l', display_name: 'Ada L' });
 	});
@@ -169,7 +264,7 @@ describe('POST /settings', () => {
 		expect(await submit(ada, { handle: 'bob', displayName: 'Ada' })).toMatchObject({
 			kind: 'fail',
 			status: 409,
-			data: { handle: 'bob', displayName: 'Ada' }
+			data: { action: 'profile', handle: 'bob', displayName: 'Ada' }
 		});
 	});
 });

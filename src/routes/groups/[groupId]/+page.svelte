@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
@@ -95,6 +96,7 @@
 		<ul class="member-list">
 			{#each data.members as m (m.id)}
 				<li>
+					<Avatar user={m} size={28} />
 					<a href="/dm/{m.id}">{m.displayName}</a>
 					<span class="muted">@{m.handle}</span>
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}

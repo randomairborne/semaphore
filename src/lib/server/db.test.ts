@@ -181,6 +181,24 @@ describe('migrations', () => {
 		expect(Number(insert(null, 1).lastInsertRowid)).toBe(6); // ids continue past the copied rows
 	});
 
+	it('adds profile pictures in migration 6, keeping existing users (who start with none)', () => {
+		const db = new DatabaseSync(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		for (const m of MIGRATIONS.slice(0, 5)) m(db);
+		db.exec(`
+			INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (1, 'a@b.co', 'a', 'A', 'x');
+			PRAGMA user_version = 5;
+		`);
+		migrate(db);
+		expect(db.prepare('SELECT id, handle, avatar_name, avatar_type FROM users').all()).toEqual([
+			{ id: 1, handle: 'a', avatar_name: null, avatar_type: null }
+		]);
+		// A stored picture belongs to one person only.
+		db.exec("INSERT INTO users (id, email, handle, display_name, password_hash) VALUES (2, 'b@b.co', 'b', 'B', 'x')");
+		db.exec("UPDATE users SET avatar_name = 'same' WHERE id = 1");
+		expect(() => db.exec("UPDATE users SET avatar_name = 'same' WHERE id = 2")).toThrow(/UNIQUE/);
+	});
+
 	it('upgrades a pre-versioning (v0) database without losing data', () => {
 		dir = mkdtempSync(join(tmpdir(), 'chat-mig-'));
 		const path = join(dir, 'legacy.db');

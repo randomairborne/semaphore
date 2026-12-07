@@ -32,7 +32,7 @@ export interface Message {
 	id: number;
 	body: string;
 	createdAt: number;
-	author: { id: number; displayName: string };
+	author: { id: number; displayName: string; avatar: string | null };
 	attachments: Attachment[];
 }
 export interface Member extends PublicUser {
@@ -192,7 +192,7 @@ export function listMembers(db: DB, groupId: number, userId: number): Member[] {
 	getGroupForMember(db, groupId, userId);
 	return db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name AS displayName, m.role FROM group_members m
+			`SELECT u.id, u.handle, u.display_name AS displayName, u.avatar_name AS avatar, m.role FROM group_members m
 			 JOIN users u ON u.id = m.user_id
 			 WHERE m.group_id = ? ORDER BY m.role = 'owner' DESC, u.display_name COLLATE NOCASE`
 		)
@@ -337,6 +337,7 @@ interface MessageRow {
 	created_at: number;
 	user_id: number;
 	display_name: string;
+	avatar_name: string | null;
 }
 
 /** Most recent `limit` messages in chronological order. */
@@ -351,7 +352,7 @@ export function listMessages(
 	const rows = db
 		.prepare(
 			`SELECT * FROM (
-				SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name
+				SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name, u.avatar_name
 				FROM messages msg JOIN users u ON u.id = msg.user_id
 				WHERE msg.channel_id = ? ORDER BY msg.id DESC LIMIT ?
 			) ORDER BY id ASC`
@@ -370,7 +371,7 @@ function toMessages(db: DB, rows: MessageRow[]): Message[] {
 		id: r.id,
 		body: r.body,
 		createdAt: r.created_at,
-		author: { id: r.user_id, displayName: r.display_name },
+		author: { id: r.user_id, displayName: r.display_name, avatar: r.avatar_name },
 		attachments: attachments.get(r.id) ?? []
 	}));
 }
@@ -385,7 +386,7 @@ export function getChannelMessage(
 ): { groupId: number; channelId: number; message: Message } {
 	const row = db
 		.prepare(
-			`SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name,
+			`SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name, u.avatar_name,
 			        c.id AS channel_id, c.group_id
 			 FROM messages msg JOIN users u ON u.id = msg.user_id JOIN channels c ON c.id = msg.channel_id
 			 WHERE msg.id = ?`
@@ -559,7 +560,7 @@ export function sendDirectMessage(
 export function listConversations(db: DB, userId: number): Conversation[] {
 	const rows = db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, last.created_at AS last_at, last.sender_id, last.body,
+			`SELECT u.id, u.handle, u.display_name, u.avatar_name, last.created_at AS last_at, last.sender_id, last.body,
 			        (SELECT COUNT(*) FROM attachments a WHERE a.direct_message_id = last.id) AS files
 			 FROM (
 				SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_id, MAX(id) AS last_id
@@ -574,13 +575,14 @@ export function listConversations(db: DB, userId: number): Conversation[] {
 		id: number;
 		handle: string;
 		display_name: string;
+		avatar_name: string | null;
 		last_at: number;
 		sender_id: number;
 		body: string;
 		files: number;
 	}[];
 	return rows.map((r) => ({
-		user: { id: r.id, handle: r.handle, displayName: r.display_name },
+		user: { id: r.id, handle: r.handle, displayName: r.display_name, avatar: r.avatar_name },
 		lastMessageAt: r.last_at,
 		lastMessage: { fromMe: r.sender_id === userId, preview: previewText(r.body, r.files) }
 	}));

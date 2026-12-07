@@ -46,7 +46,8 @@ export function mentionNoticesForMessage(db: DB, messageId: number): { userId: n
 		.prepare(
 			`SELECT mt.id, mt.user_id, msg.id AS message_id, msg.body, msg.created_at,
 			        c.id AS channel_id, c.name AS channel_name, g.id AS group_id, g.name AS group_name,
-			        u.id AS author_id, u.handle AS author_handle, u.display_name AS author_name
+			        u.id AS author_id, u.handle AS author_handle, u.display_name AS author_name,
+			        u.avatar_name AS author_avatar
 			 FROM mentions mt
 			 JOIN messages msg ON msg.id = mt.message_id
 			 JOIN channels c ON c.id = msg.channel_id
@@ -69,6 +70,7 @@ export function mentionNoticesForMessage(db: DB, messageId: number): { userId: n
 		author_id: number;
 		author_handle: string;
 		author_name: string;
+		author_avatar: string | null;
 	}[];
 	return rows.map((r) => ({
 		userId: r.user_id,
@@ -79,7 +81,7 @@ export function mentionNoticesForMessage(db: DB, messageId: number): { userId: n
 			groupName: r.group_name,
 			channelId: r.channel_id,
 			channelName: r.channel_name,
-			author: { id: r.author_id, handle: r.author_handle, displayName: r.author_name },
+			author: { id: r.author_id, handle: r.author_handle, displayName: r.author_name, avatar: r.author_avatar },
 			preview: r.body.length > MENTION_PREVIEW_LENGTH ? `${r.body.slice(0, MENTION_PREVIEW_LENGTH - 1)}…` : r.body,
 			createdAt: r.created_at
 		}

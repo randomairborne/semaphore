@@ -81,7 +81,7 @@ describe('isSameOrigin', () => {
 
 describe('requireUser', () => {
 	it('returns the account when logged in', () => {
-		const user = { id: 1, email: 'a@b.co', handle: 'a', displayName: 'A' };
+		const user = { id: 1, email: 'a@b.co', handle: 'a', displayName: 'A', avatar: null };
 		expect(requireUser(user)).toBe(user);
 	});
 	it('redirects guests to /login', () => {

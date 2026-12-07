@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Attachments from '#lib/components/Attachments.svelte';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { onRealtime } from '#lib/realtime-client.ts';
@@ -27,6 +28,7 @@
 
 <div class="chat">
 	<header class="chat-header">
+		<Avatar user={data.other} size={28} />
 		<h1>{data.other.displayName} <span class="handle">@{data.other.handle}</span></h1>
 		<DrawerToggle name="conversations" label="Chats" />
 	</header>
@@ -34,9 +36,12 @@
 	<ol class="messages" {@attach stickToBottom(data.other.id)}>
 		{#each messages as msg (msg.id)}
 			{@const mine = msg.senderId !== data.other.id}
-			<li>
+			{@const author = mine && data.user ? data.user : data.other}
+			<li class="msg">
+				<Avatar user={author} size={36} />
+				<div class="msg-main">
 				<div class="meta">
-					<strong>{mine ? data.user?.displayName : data.other.displayName}</strong>
+					<strong>{author.displayName}</strong>
 					<time>{formatTime(msg.createdAt)}</time>
 				</div>
 				{#if msg.invite}
@@ -56,6 +61,7 @@
 					<p class="body">{msg.body}</p>
 				{/if}
 				<Attachments attachments={msg.attachments} />
+				</div>
 			</li>
 		{:else}
 			<li class="muted">No messages yet. Say hi!</li>

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { confirmSubmit, removeMemberMessage } from '#lib/confirm.ts';
 	import Attachments from '#lib/components/Attachments.svelte';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import { formatTime } from '#lib/format.ts';
 	import { splitMentions } from '#lib/mentions.ts';
@@ -79,17 +80,20 @@
 		<ol class="messages" {@attach stickToBottom(data.channel.id)}>
 			{#each messages as msg (msg.id)}
 				{@const parts = splitMentions(msg.body)}
-				<li class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
-					<div class="meta">
-						<strong>{msg.author.displayName}</strong>
-						<time>{formatTime(msg.createdAt)}</time>
+				<li class="msg" class:mentions-me={parts.some((p) => p.type === 'mention' && p.handle === myHandle)}>
+					<Avatar user={msg.author} size={36} />
+					<div class="msg-main">
+						<div class="meta">
+							<strong>{msg.author.displayName}</strong>
+							<time>{formatTime(msg.createdAt)}</time>
+						</div>
+						{#if msg.body}
+							<p class="body">
+								{#each parts as part, i (i)}{#if part.type === 'mention'}<span class="mention" class:me={part.handle === myHandle}>{part.text}</span>{:else}{part.text}{/if}{/each}
+							</p>
+						{/if}
+						<Attachments attachments={msg.attachments} />
 					</div>
-					{#if msg.body}
-						<p class="body">
-							{#each parts as part, i (i)}{#if part.type === 'mention'}<span class="mention" class:me={part.handle === myHandle}>{part.text}</span>{:else}{part.text}{/if}{/each}
-						</p>
-					{/if}
-					<Attachments attachments={msg.attachments} />
 				</li>
 			{:else}
 				<li class="muted">No messages in #{data.channel.name} yet.</li>
@@ -121,6 +125,7 @@
 		<ul>
 			{#each data.members as m (m.id)}
 				<li>
+					<Avatar user={m} size={22} />
 					<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
 					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
 					{#if data.isOwner && m.role !== 'owner'}

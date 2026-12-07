@@ -198,7 +198,16 @@ export const MIGRATIONS: ReadonlyArray<(db: DB) => void> = [
 
 	// 5: each member's own order for their group tabs. NULL = not arranged yet; those come
 	//    after arranged groups, alphabetically.
-	(db) => db.exec('ALTER TABLE group_members ADD COLUMN position INTEGER;')
+	(db) => db.exec('ALTER TABLE group_members ADD COLUMN position INTEGER;'),
+
+	// 6: profile pictures. avatar_name is the stored file in the uploads folder (NULL = none,
+	//    shown as initials); avatar_type is its image type, sniffed from its bytes.
+	(db) =>
+		db.exec(`
+			ALTER TABLE users ADD COLUMN avatar_name TEXT;
+			ALTER TABLE users ADD COLUMN avatar_type TEXT;
+			CREATE UNIQUE INDEX users_by_avatar ON users (avatar_name);
+		`)
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

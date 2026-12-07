@@ -15,7 +15,7 @@ These are product promises or hard constraints. Several are enforced by tests; d
 | **Self-hosted only; never contact outside services.** No CDNs, web fonts, analytics, telemetry or third-party scripts. | The landing page promises it, and it's the core reason to choose Semaphore. | `src/lib/no-third-parties.test.ts` scans `src/` and `static/` for external URLs |
 | **All configuration is in `config.toml`. No environment variables.** | The owner's explicit requirement: one place to configure everything. | `src/lib/about.test.ts` fails if docs, the Dockerfile or examples tell admins to set env vars; the Dockerfile has no `ENV` |
 | **A config file is required in production.** `node server.ts` and `npm run backup` exit with a clear message if none is found. (`npm run dev` alone falls back to defaults.) | No silent defaults on a real server. | `scripts/server.test.ts`, `scripts/backup.test.ts` |
-| **Emails are never shown to anyone but their owner.** Other users are only ever described as `PublicUser` (`id`, `handle`, `displayName`). Revealing *that* an email is registered (at signup) is acceptable; linking an email to a handle or name is not. | Privacy requirement from the owner. | `src/lib/server/privacy.test.ts`, plus email checks in several other tests |
+| **Emails are never shown to anyone but their owner.** Other users are only ever described as `PublicUser` (`id`, `handle`, `displayName`, `avatar`). Revealing *that* an email is registered (at signup) is acceptable; linking an email to a handle or name is not. | Privacy requirement from the owner. | `src/lib/server/privacy.test.ts`, plus email checks in several other tests |
 | **Schema migrations are append-only.** Never edit or reorder an existing entry in `MIGRATIONS`; add a new one. | Real databases (including the owner's dev DB) have already applied them. | Review; `db.test.ts` checks upgrades from older versions |
 | **The landing page text (`src/lib/about.ts`) must be true of the code.** | It's read by companies evaluating the product. | `src/lib/about.test.ts` checks specific claims (Argon2id, no encryption-at-rest claims, run recipes match the Dockerfile) |
 | **Write unit tests for everything testable.** | `AGENTS.md`. | — |
@@ -81,6 +81,7 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/mentions.ts` | Recording and listing @mentions |
 | `src/lib/server/multipart.ts` | Streaming upload receiver (busboy → disk) |
 | `src/lib/server/uploads.ts` | MIME sniffing, filename sanitising, safe response headers, orphan sweep |
+| `src/lib/server/avatars.ts` | Profile pictures: set/remove, lookup for serving, headers (§6.11) |
 | `src/lib/server/backup.ts` | SQLite online backups, retention, schedule |
 | `src/lib/server/routing.ts` | Which paths need login, and where to go after login |
 | `src/lib/server/realtime.ts` | The `/realtime` socket: `Hub` (open sockets by user), handshake checks, heartbeat, `publishChannelMessage` / `publishDirectMessage` |
@@ -99,7 +100,7 @@ SQLite, accessed with `node:sqlite` `DatabaseSync`. The connection tuning in `PR
 
 | Table | Columns (`?` = nullable) | Notes |
 | --- | --- | --- |
-| `users` | id, email (unique, NOCASE), handle (unique, NOCASE), display_name, password_hash, created_at | `email` is private (§1). `password_hash` is PHC Argon2id, or legacy `saltHex:hashHex` scrypt |
+| `users` | id, email (unique, NOCASE), handle (unique, NOCASE), display_name, password_hash, created_at, avatar_name? (unique), avatar_type? | `email` is private (§1). `password_hash` is PHC Argon2id, or legacy `saltHex:hashHex` scrypt. `avatar_name` is the profile picture's stored file (§6.11) |
 | `sessions` | id, user_id, expires_at | `id` = SHA-256 of the cookie token; 30-day expiry |
 | `groups` | id (AUTOINCREMENT), name, owner_id, created_at | The owner is the "group creator" |
 | `group_members` | group_id, user_id, role (`owner`/`member`), joined_at, position? | PK (group_id, user_id). `position` is that user's tab order (NULL = unarranged) |
@@ -122,8 +123,9 @@ AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (gro
 | 3 | `channels.uploads_enabled`; `attachments` table added |
 | 4 | `attachments` rebuilt so a file can belong to a DM (`direct_message_id`), with the one-owner CHECK |
 | 5 | `group_members.position` (per-user tab order) |
+| 6 | `users.avatar_name` and `avatar_type` (profile pictures), with a unique index on `avatar_name` |
 
-Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 6.**
+Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 7.**
 
 ---
 
@@ -176,12 +178,13 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 | --- | --- |
 | `/` | Landing page (guest) / welcome page (member): their direct messages, a "message @handle" form, and About. Action `createGroup` (used by the + dialog), `startDm` |
 | `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
-| `/settings` | Change handle and display name; notification permission; shows own email |
+| `/settings` | Profile picture, handle and display name; notification permission; shows own email. Actions: `profile`, `avatar` (streaming upload), `removeAvatar` |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
 | `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
 | `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
 | `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
 | `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
+| `/avatars/[name]` | Serve someone's current profile picture to any logged-in user (§6.11) |
 | `/realtime` | WebSocket for live updates (§6.9). Not a SvelteKit route: handled on the HTTP server's `upgrade` event |
 | `PUT /api/group-order` | Save the user's tab order (JSON; checks `Origin` itself, §7) |
 
@@ -243,7 +246,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - Everything else, including SVG and HTML, is served as `application/octet-stream` with `Content-Disposition: attachment`.
   - Every response also sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
   - Filenames are sanitised and RFC 5987-encoded.
-- **Cleanup:** files are deleted along with their channel or group. At startup, unreferenced files older than 1 hour that match the naming pattern are swept. Other files in the folder are never touched.
+- **Cleanup:** files are deleted along with their channel or group. At startup, files older than 1 hour that match the naming pattern and that no attachment *or profile picture* refers to are swept. Other files in the folder are never touched.
 - **Errors:** every send failure becomes a popup (`Toasts.svelte`, wording from `forms.ts` `describeSendFailure`), and the text and files are kept for a retry. Without JavaScript, the error appears inline.
 
 ### 6.7 Organization branding
@@ -267,6 +270,26 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - **Browser** (`realtime-client.ts`): the root layout opens one socket per tab while logged in, keyed on the user id so data reloads don't reopen it. It reconnects with backoff (1s doubling to 30s, with jitter) and stops on 4401. After a reconnect it calls `refreshAll()` once, to catch up on anything missed while disconnected.
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
 - **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
+
+### 6.11 Profile pictures
+- **Storage:**
+  - Stored in the uploads folder like attachments: random 32-hex name, image type sniffed from the bytes.
+  - `users.avatar_name` / `avatar_type` point at the file. A new picture gets a new name, and the old file is deleted.
+  - Pictures follow `[uploads] enabled`: with uploads off, settings says pictures are off and everyone shows initials.
+- **Rules (`avatars.ts`):**
+  - Only inline-safe images (PNG, JPEG, GIF, WebP, AVIF); never SVG or HTML.
+  - At most `MAX_AVATAR_BYTES` (2 MB), enforced while streaming.
+- **Browser side (`avatar-resize.ts`):** before upload, the picture is cropped to its centred square and shrunk to 256 px WebP (PNG where WebP isn't available). A typical photo ends up a few KB. Without JavaScript the original is uploaded, within the size limit.
+- **Serving (`/avatars/<name>`):**
+  - Any logged-in user can load anyone's *current* picture, like their name and handle. Replaced names are a 404.
+  - Headers: `nosniff`, a sandbox CSP, and `immutable` caching, which is safe because a name never changes content.
+  - Guests can't load pictures, so pages guests see (the invite preview) don't show them.
+- **Display (`Avatar.svelte`):**
+  - The picture, or up to two initials on a per-user colour (`avatarColor`). The palette is tested for at least 4.5:1 contrast with white.
+  - It's decorative (`alt=""` / `aria-hidden`) because the name is always beside it.
+  - Shown on messages, member lists, DM lists, the welcome page and the top bar.
+  - A mention notification uses the mentioner's picture as its icon.
+- **Not live:** someone else's new picture appears on your next page load.
 
 ### 6.10 Phones and narrow windows
 One breakpoint, `max-width: 760px` (`NARROW_SCREEN` in `drawer.ts`; a test keeps it equal to the CSS). Below it:

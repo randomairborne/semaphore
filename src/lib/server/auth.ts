@@ -145,13 +145,17 @@ interface AccountRow {
 	email: string;
 	handle: string;
 	display_name: string;
+	avatar_name: string | null;
 }
+
+const ACCOUNT_COLUMNS = 'id, email, handle, display_name, avatar_name';
 
 const toAccount = (row: AccountRow): Account => ({
 	id: row.id,
 	email: row.email,
 	handle: row.handle,
-	displayName: row.display_name
+	displayName: row.display_name,
+	avatar: row.avatar_name
 });
 
 function isHandleTaken(db: DB, handle: string, exceptUserId = 0): boolean {
@@ -178,13 +182,13 @@ export async function registerUser(
 	const { lastInsertRowid } = db
 		.prepare('INSERT INTO users (email, handle, display_name, password_hash) VALUES (?, ?, ?, ?)')
 		.run(email, handle, displayName, passwordHash);
-	return { id: Number(lastInsertRowid), email, handle, displayName };
+	return { id: Number(lastInsertRowid), email, handle, displayName, avatar: null };
 }
 
 /** Returns the account if the credentials match, otherwise null. */
 export async function authenticate(db: DB, email: string, password: string): Promise<Account | null> {
 	const row = db
-		.prepare('SELECT id, email, handle, display_name, password_hash FROM users WHERE email = ?')
+		.prepare(`SELECT ${ACCOUNT_COLUMNS}, password_hash FROM users WHERE email = ?`)
 		.get(normalizeEmail(email)) as (AccountRow & { password_hash: string }) | undefined;
 	if (!row) {
 		await verifyPassword(password, await getDummyHash()); // same cost as a wrong password
@@ -218,7 +222,7 @@ export function updateProfile(
 		userId
 	);
 	const row = db
-		.prepare('SELECT id, email, handle, display_name FROM users WHERE id = ?')
+		.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE id = ?`)
 		.get(userId) as AccountRow | undefined;
 	if (!row) throw new ChatError(404, 'Account not found.');
 	return toAccount(row);
@@ -226,7 +230,7 @@ export function updateProfile(
 
 // ---- looking up other users (never returns email) --------------------------
 
-const PUBLIC_COLUMNS = 'id, handle, display_name AS displayName';
+const PUBLIC_COLUMNS = 'id, handle, display_name AS displayName, avatar_name AS avatar';
 
 export function findPublicUserByHandle(db: DB, handle: string): PublicUser | null {
 	const row = db
@@ -262,7 +266,7 @@ export function validateSession(db: DB, token: string, now = Date.now()): Accoun
 	const id = hashToken(token);
 	const row = db
 		.prepare(
-			`SELECT u.id, u.email, u.handle, u.display_name, s.expires_at
+			`SELECT u.id, u.email, u.handle, u.display_name, u.avatar_name, s.expires_at
 			 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
 		)
 		.get(id) as (AccountRow & { expires_at: number }) | undefined;

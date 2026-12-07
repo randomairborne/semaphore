@@ -66,7 +66,7 @@ describe('previewInviteLink', () => {
 		expect(preview).toEqual({
 			groupId: group.id,
 			groupName: 'Book Club',
-			inviter: { id: alice.id, handle: 'il_alice', displayName: 'il_alice' }
+			inviter: { id: alice.id, handle: 'il_alice', displayName: 'il_alice', avatar: null }
 		});
 		expect(JSON.stringify(preview)).not.toMatch(/@example\.com|"email"/);
 	});
@@ -136,7 +136,7 @@ describe('listInviteLinks / revokeInviteLink', () => {
 		const asBob = listInviteLinks(db, bob.id, group.id, NOW);
 		expect(asBob.map((l) => l.id)).toEqual([b.id, a.id]);
 		expect(asBob.map((l) => l.canRevoke)).toEqual([true, false]);
-		expect(asBob[0].creator).toEqual({ id: bob.id, handle: 'il_bob', displayName: 'il_bob' });
+		expect(asBob[0].creator).toEqual({ id: bob.id, handle: 'il_bob', displayName: 'il_bob', avatar: null });
 		expect(listInviteLinks(db, alice.id, group.id, NOW).every((l) => l.canRevoke)).toBe(true);
 		expect(asBob.find((l) => l.id === old.id)).toBeUndefined();
 	});

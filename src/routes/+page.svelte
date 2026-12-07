@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import Landing from '#lib/components/Landing.svelte';
 	import PointList from '#lib/components/PointList.svelte';
 	import { FEATURES, INTRO, PRIVACY } from '#lib/about.ts';
@@ -45,12 +46,15 @@
 					{#each data.conversations as convo (convo.user.id)}
 						<li>
 							<a href="/dm/{convo.user.id}">
+								<Avatar user={convo.user} size={36} />
+								<span class="convo-text">
 								<span class="convo-head">
 									<strong>{convo.user.displayName}</strong>
 									<span class="handle">@{convo.user.handle}</span>
 									<time>{formatTime(convo.lastMessageAt)}</time>
 								</span>
 								<span class="convo-preview">{convo.lastMessage.fromMe ? 'You: ' : ''}{convo.lastMessage.preview}</span>
+								</span>
 							</a>
 						</li>
 					{/each}

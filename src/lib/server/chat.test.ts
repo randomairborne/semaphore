@@ -209,7 +209,7 @@ describe('messages', () => {
 		postMessage(db, alice.id, group.id, general.id, ' second ');
 		const msgs = listMessages(db, group.id, general.id, alice.id);
 		expect(msgs.map((m) => m.body)).toEqual(['first', 'second']);
-		expect(msgs[0].author).toEqual({ id: alice.id, displayName: 'alice' });
+		expect(msgs[0].author).toEqual({ id: alice.id, displayName: 'alice', avatar: null });
 	});
 	it('returns only the most recent `limit` messages', () => {
 		const { db, alice, group, general } = setup();
@@ -472,7 +472,7 @@ describe('removeMember', () => {
 describe('findDmRecipient', () => {
 	it('finds another user by handle, ignoring case and a leading @', () => {
 		const { db, alice, bob } = setup();
-		expect(findDmRecipient(db, alice.id, ' @BOB ')).toEqual({ id: bob.id, handle: 'bob', displayName: 'bob' });
+		expect(findDmRecipient(db, alice.id, ' @BOB ')).toEqual({ id: bob.id, handle: 'bob', displayName: 'bob', avatar: null });
 	});
 	it('returns no email', () => {
 		const { db, alice } = setup();

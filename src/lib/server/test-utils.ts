@@ -22,5 +22,5 @@ export function makeUser(db: DB, name = `user${++counter}`): Account {
 	const { lastInsertRowid } = db
 		.prepare('INSERT INTO users (email, handle, display_name, password_hash) VALUES (?, ?, ?, ?)')
 		.run(email, name, name, TEST_PASSWORD_HASH);
-	return { id: Number(lastInsertRowid), email, handle: name, displayName: name };
+	return { id: Number(lastInsertRowid), email, handle: name, displayName: name, avatar: null };
 }
