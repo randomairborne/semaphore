@@ -1,0 +1,358 @@
+# Semaphore design document
+
+Semaphore is self-hosted team chat, run on a company's own servers. There is no cloud or hosted version. This document records how it works, the rules it must keep, and why things are the way they are. It's for anyone changing the code, human or AI. The README covers usage; this covers design.
+
+Keep this file current. When a change makes a statement here untrue, update it in the same commit.
+
+---
+
+## 1. Ground rules
+
+These are product promises or hard constraints. Several are enforced by tests; don't weaken those tests to make a change pass.
+
+| Rule | Why | Enforced by |
+| --- | --- | --- |
+| **Self-hosted only; never contact outside services.** No CDNs, web fonts, analytics, telemetry or third-party scripts. | The landing page promises it, and it's the core reason to choose Semaphore. | `src/lib/no-third-parties.test.ts` scans `src/` and `static/` for external URLs |
+| **All configuration is in `config.toml`. No environment variables.** | The owner's explicit requirement: one place to configure everything. | `src/lib/about.test.ts` fails if docs, the Dockerfile or examples tell admins to set env vars; the Dockerfile has no `ENV` |
+| **A config file is required in production.** `node server.ts` and `npm run backup` exit with a clear message if none is found. (`npm run dev` alone falls back to defaults.) | No silent defaults on a real server. | `scripts/server.test.ts`, `scripts/backup.test.ts` |
+| **Emails are never shown to anyone but their owner.** Other users are only ever described as `PublicUser` (`id`, `handle`, `displayName`). Revealing *that* an email is registered (at signup) is acceptable; linking an email to a handle or name is not. | Privacy requirement from the owner. | `src/lib/server/privacy.test.ts`, plus email checks in several other tests |
+| **Schema migrations are append-only.** Never edit or reorder an existing entry in `MIGRATIONS`; add a new one. | Real databases (including the owner's dev DB) have already applied them. | Review; `db.test.ts` checks upgrades from older versions |
+| **The landing page text (`src/lib/about.ts`) must be true of the code.** | It's read by companies evaluating the product. | `src/lib/about.test.ts` checks specific claims (Argon2id, no encryption-at-rest claims, run recipes match the Dockerfile) |
+| **Write unit tests for everything testable.** | `AGENTS.md`. | — |
+| **Ask before adding non-Node dependencies** (system packages, Nix inputs). npm packages are fine. | `AGENTS.md`. The dev environment is a Nix flake. | — |
+| **One server, one process.** No horizontal scaling. | Explicitly not a goal; keeps everything (rate limits, polling) simple. | — |
+
+---
+
+## 2. Architecture
+
+```
+browser ──HTTP──▶ reverse proxy (TLS, admin's) ──▶ node server.ts
+                                                        │ loads config.toml, passes [server] to the adapter
+                                                        ▼
+                                          @sveltejs/adapter-node (build/index.js)
+                                                        │
+                                       src/hooks.server.ts
+                                         init():   open DB (+migrate), uploads folder, sweep, backups
+                                         handle(): session → locals.user, access policy (routing.ts)
+                                                        │
+                                  src/routes/**  (thin: parse input, call domain, map errors)
+                                                        │
+                                  src/lib/server/**  (domain logic: plain functions taking `db`)
+                                         │                                   │
+                                  SQLite (node:sqlite)              uploads folder (files)
+                                  data/chat.db + WAL                random names, see §6.6
+```
+
+- **Stack:** SvelteKit 3 (Svelte 5 runes), TypeScript, `@sveltejs/adapter-node`, Node 26, SQLite via the built-in `node:sqlite`. Runtime npm dependencies: `smol-toml` (config) and `busboy` (streaming multipart). There are no native addons.
+- **Domain logic lives in plain functions** in `src/lib/server/*.ts` that take a `db` as their first argument and throw `ChatError(status, message)`. Routes stay thin: they parse input, call the domain, and translate errors with `orError` (loads, giving an error page) or `failFrom` (actions, giving `fail()` with `{ error }`). This is what makes almost everything unit-testable against an in-memory database.
+- **Live updates are polling, not websockets.** The root layout calls `refreshAll()` every 3s while the tab is visible, and polls `/api/mentions` (including in hidden tabs) for notifications. This is simple and good enough for a single company.
+
+### 2.1 Startup (`node server.ts`)
+
+1. `server.ts` resolves the config path: `--config <path>` if given (it must exist), else `./config.toml`, else `/etc/semaphore/config.toml`. If none exists, it prints `NO_CONFIG_MESSAGE` and exits 1.
+2. It parses and validates the file (`config.ts`). Unknown sections or keys and bad values are errors.
+3. It writes `[server]` and the upload size cap into `process.env` for the adapter (`adapterEnvironment()`), and clears related variables so stray env vars can't override the file. This is the **only** use of env vars, and it's internal plumbing.
+4. It hands the loaded config to the app through `globalThis[Symbol.for('semaphore.config')]`, then imports `build/index.js`.
+5. `hooks.server.ts` `init()` then:
+   - opens the database, applying migrations;
+   - checks that the uploads folder is writable (failing loudly if not), and sweeps orphaned uploads;
+   - starts the backup schedule.
+
+Under `vite dev`, `instance.ts` finds the config itself (never reading `process.argv`, which belongs to Vite) and falls back to defaults.
+
+### 2.2 Code map
+
+| Path | Responsibility |
+| --- | --- |
+| `server.ts` | Production entry point (§2.1) |
+| `scripts/backup.ts` | `npm run backup [-- --config path]`: on-demand backup |
+| `src/hooks.server.ts` | `init` (startup) and `handle` (session lookup + access policy) |
+| `src/lib/server/db.ts` | Connection, `PRAGMAS`, `MIGRATIONS`, `transaction()` |
+| `src/lib/server/config.ts` | `config.toml` schema, validation, config lookup, adapter env mapping |
+| `src/lib/server/instance.ts` | Process-wide singletons: `getConfig()`, `getDb()`, `getLoginLimiters()` |
+| `src/lib/server/auth.ts` | Accounts, handles, Argon2id hashing, sessions |
+| `src/lib/server/login.ts`, `rate-limit.ts` | `attemptLogin` with per-email and per-IP lockouts |
+| `src/lib/server/chat.ts` | Groups, channels, messages, DMs, DM invites, membership, attachments in the DB, tab order |
+| `src/lib/server/invite-links.ts` | Shareable invite links |
+| `src/lib/server/mentions.ts` | Recording and listing @mentions |
+| `src/lib/server/multipart.ts` | Streaming upload receiver (busboy → disk) |
+| `src/lib/server/uploads.ts` | MIME sniffing, filename sanitising, safe response headers, orphan sweep |
+| `src/lib/server/backup.ts` | SQLite online backups, retention, schedule |
+| `src/lib/server/routing.ts` | Which paths need login, and where to go after login |
+| `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
+| `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
+| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `about.ts` (landing copy) |
+| `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, …) |
+| `src/routes/` | Pages, actions and `+server.ts` endpoints (§5) |
+
+---
+
+## 3. Data model
+
+SQLite, accessed with `node:sqlite` `DatabaseSync`. The connection tuning in `PRAGMAS` is applied on every open: WAL, `synchronous=NORMAL`, a 64 MiB cache, 256 MiB mmap, an in-memory temp store, a 5 s `busy_timeout`, and `foreign_keys=ON`. Foreign keys matter: cascading deletes rely on them.
+
+| Table | Columns (`?` = nullable) | Notes |
+| --- | --- | --- |
+| `users` | id, email (unique, NOCASE), handle (unique, NOCASE), display_name, password_hash, created_at | `email` is private (§1). `password_hash` is PHC Argon2id, or legacy `saltHex:hashHex` scrypt |
+| `sessions` | id, user_id, expires_at | `id` = SHA-256 of the cookie token; 30-day expiry |
+| `groups` | id (AUTOINCREMENT), name, owner_id, created_at | The owner is the "group creator" |
+| `group_members` | group_id, user_id, role (`owner`/`member`), joined_at, position? | PK (group_id, user_id). `position` is that user's tab order (NULL = unarranged) |
+| `channels` | id (AUTOINCREMENT), group_id, name, created_at, uploads_enabled | Names are unique per group, slugified. A group always keeps ≥ 1 channel |
+| `messages` | id, channel_id, user_id, body, created_at | `body` may be `''` when the message has attachments |
+| `invites` | id (AUTOINCREMENT), group_id, inviter_id, invitee_id, status (`pending`/`accepted`/`declined`) | Delivered as a DM |
+| `direct_messages` | id, sender_id, recipient_id, body, invite_id?, created_at | `invite_id` set NULL if the invite's group is deleted |
+| `invite_links` | id, token (unique), group_id, created_by, created_at, expires_at?, max_uses?, revoked_at?, uses | NULL `expires_at` = never; NULL `max_uses` = unlimited |
+| `mentions` | id, message_id, user_id | Only for members of the message's group, never self |
+| `attachments` | id, message_id?, direct_message_id?, stored_name (unique), original_name, mime_type, size, created_at | CHECK: exactly one of message_id / direct_message_id. `mime_type` is sniffed, never the client's claim |
+
+AUTOINCREMENT is used on tables whose ids appear in URLs and can be deleted (groups, channels, invites, links, attachments), so a stale link can never resolve to a newer row.
+
+### 3.1 Migration history (`PRAGMA user_version`)
+
+| v | Change |
+| --- | --- |
+| 1 | Baseline schema. Uses `IF NOT EXISTS`, so databases from before versioning (user_version 0) adopt it unchanged |
+| 2 | `invite_links` rebuilt with nullable `expires_at` and new `max_uses`; `mentions` table added |
+| 3 | `channels.uploads_enabled`; `attachments` table added |
+| 4 | `attachments` rebuilt so a file can belong to a DM (`direct_message_id`), with the one-owner CHECK |
+| 5 | `group_members.position` (per-user tab order) |
+
+Each migration runs in its own transaction. A database newer than the app refuses to open. **Next change = migration 6.**
+
+---
+
+## 4. Identity, authentication and permissions
+
+### 4.1 Accounts and sessions
+- Users register with email, a **handle** (3–20 characters of `[a-z0-9_]`, stored lowercase, leading `@` stripped, unique, changeable in Settings) and a display name. People find each other by handle only.
+- **Passwords** use Argon2id via Node's built-in async `crypto.argon2` (OWASP: m = 19 MiB, t = 2, p = 1, 16-byte random salt, 32-byte tag), stored in PHC format. Hashing runs on libuv's thread pool, so it never blocks the event loop. Legacy scrypt hashes still verify and are re-hashed on the next successful login (`needsRehash`).
+- Signup hashes **before** its duplicate checks, so the checks and the insert run with no `await` in between, and two simultaneous signups can't both pass.
+- An unknown email is verified against a dummy hash, so it costs the same time as a wrong password.
+- **Sessions:** a random 32-byte token goes in an httpOnly, SameSite=Lax cookie (Secure outside dev); only its SHA-256 is stored.
+
+### 4.2 Login rate limiting (`login.ts`, `rate-limit.ts`)
+- **Two limiters:** per normalized email (default 5 free failures) and per client IP (default 30), both set under `[login]` in config, where 0 disables one.
+- **Lockouts** start at 1 minute and double per further failure, capped at 15 minutes. A key is forgotten after an hour with no failures.
+- **While locked out, even the correct password is refused** (with a 429 and `Retry-After`), and no hashing is done.
+- **Unknown emails** are limited and answered exactly like real ones.
+- **A success clears the email's count but not the IP's**, so an attacker can't reset the IP count by logging into an account of their own between guesses.
+- **Storage is in memory**: fine for one process; a restart clears it.
+- **Behind a proxy**, set `[server] address_header` or every client looks like one IP.
+
+### 4.3 Access policy (`routing.ts`, applied in `handle`)
+- `/` is public: guests get the landing page, members the welcome page.
+- `/invite/*` is public.
+- `/login` and `/register` are for guests only. A logged-in user is redirected, to the invite if one was carried.
+- `/api/*` is never redirected; each endpoint returns 401 itself.
+- Everything else requires login and redirects to `/login`.
+
+### 4.4 Who can do what
+
+| Action | Group member | Group creator | Others |
+| --- | --- | --- | --- |
+| See a group, its channels, members, messages | ✓ | ✓ | 404 (existence isn't leaked) |
+| Post in a channel; attach files (if uploads on for server + channel) | ✓ | ✓ | 404 |
+| Invite by handle (DM invite); create invite links | ✓ | ✓ | — |
+| Revoke an invite link | own links | any link | — |
+| Create/delete channels; toggle a channel's uploads | — | ✓ | — |
+| Remove members (not a ban; their own links are revoked) | — | ✓ | — |
+| Delete the group | — | ✓ | — |
+| Open a channel file | ✓ | ✓ | 404 |
+| Open a DM file | only the two people in that DM | | 404 |
+
+Domain functions enforce all of this. Routes never check permissions themselves beyond calling them. A member is refused with 403, a non-member with 404.
+
+---
+
+## 5. Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Landing page (guest) / welcome + "Message someone" + About (member). Action `createGroup` (used by the + dialog), `startDm` |
+| `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
+| `/settings` | Change handle and display name; notification permission; shows own email |
+| `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
+| `/groups/[groupId]/channels/[channelId]` | Channel: messages, members panel, composer. Actions: `send` (streaming upload), `setUploads` |
+| `/dm`, `/dm?handle=` , `/dm/[userId]` | DM list, start by handle, conversation. Actions: `send` (streaming upload), `respond` (accept/decline invite) |
+| `/invite/[token]` | Invite link landing: sign-up prompt for guests, auto-join (via POST) for members |
+| `/files/[id]` | Serve an attachment to people allowed to see it (§6.6) |
+| `GET /api/mentions?after=` | New @mentions since a cursor (JSON) |
+| `PUT /api/group-order` | Save the user's tab order (JSON; checks `Origin` itself, §7) |
+
+---
+
+## 6. Features
+
+### 6.1 Groups and channels
+- Creating a group makes the creator its owner and adds `#general`.
+- Channel names are slugs ("Off Topic" becomes `off-topic`).
+- Deleting a channel or group cascades through the database, and the route then deletes that channel's or group's files from disk, using the stored names the domain function returns.
+
+### 6.2 Direct messages
+- Started by `@handle`: from the welcome page, the DM sidebar, or a member list.
+- A DM can carry files.
+- A DM invite to a group is a DM with `invite_id` set, rendered as an Accept/Decline card.
+
+### 6.3 Invites
+- **By handle:** creates `invites` plus a DM from the inviter. One pending invite per person per group.
+- **Links (`/invite/<128-bit token>`):** created by any member, with an expiry (30 minutes to 30 days, or never) and a use limit (1 to 100, or unlimited), chosen only from fixed lists (`invite-options.ts`).
+  - **Uses** are claimed atomically, so a 1-use link can't be redeemed twice.
+  - **Guests** see who invited them and are prompted to sign up. **Logged-in visitors** are joined by a POST the page submits itself, so a GET never changes state.
+  - **Redeeming** a link also accepts any pending DM invite to the same group.
+
+### 6.4 @mentions and notifications
+- `mentions.ts` (shared) parses `@handle` only as a standalone word, so emails don't match.
+- Mentions are recorded for group members only, never for yourself.
+- The client polls `/api/mentions?after=<cursor>`. The cursor is kept in localStorage per user, so a new client starts at "now" with no backlog.
+- It shows a browser `Notification` unless you're already viewing that channel. Permission is requested from a click: the top-bar button or Settings.
+- Tabs share the cursor, and notification tags dedupe, so one mention notifies once.
+- Removed members stop receiving mentions from that group.
+
+### 6.5 Group tab order
+- Drag and drop (HTML5 DnD), or Alt+←/→ on a focused tab, with a screen-reader announcement.
+- The new order shows immediately (a writable `$derived` override in `GroupTabs.svelte`) and is saved with `PUT /api/group-order`. If saving fails it reverts and shows a popup.
+- `reorderGroups` only accepts exactly the user's own set of groups.
+
+### 6.6 Uploads
+- **Config:** `[uploads] enabled`, `directory`, and `max_file_size_mb` (≤ 1024). There's a per-channel switch for the group creator; DMs follow the server setting only.
+- **Streaming:** `multipart.ts` parses multipart with busboy and pipes each file straight to `<dir>/<32-hex>.partial`, then renames it.
+  - Memory stays flat: a 500 MB upload raised server memory by about 70 MB in testing.
+  - Whether files are allowed is decided **before** reading the body.
+  - The per-file limit is enforced while streaming, giving busboy one spare byte so a file exactly at the limit is accepted.
+  - The whole request is capped by the adapter's `BODY_SIZE_LIMIT`, which is 10 files × the per-file limit + 1 MB.
+  - Any failure deletes every file written for that request.
+  - Files keep their attachment order.
+- **Limits:** up to 10 files per message (`MAX_FILES_PER_MESSAGE` in `files.ts`, shared with the browser, which checks size, count and emptiness before uploading). Text is optional when files are attached.
+- **Serving (`/files/[id]`):**
+  - Access is checked on every request.
+  - Images (PNG, JPEG, GIF, WebP, AVIF) are recognised **from their bytes** and served inline.
+  - Everything else, including SVG and HTML, is served as `application/octet-stream` with `Content-Disposition: attachment`.
+  - Every response also sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
+  - Filenames are sanitised and RFC 5987-encoded.
+- **Cleanup:** files are deleted along with their channel or group. At startup, unreferenced files older than 1 hour that match the naming pattern are swept. Other files in the folder are never touched.
+- **Errors:** every send failure becomes a popup (`Toasts.svelte`, wording from `forms.ts` `describeSendFailure`), and the text and files are kept for a retry. Without JavaScript, the error appears inline.
+
+### 6.7 Organization branding
+- `[organization] name` marks the instance as run by one company. It appears in the top bar, on the landing page ("This Semaphore server is run by …") and on the login, signup and invite pages (`AuthBrand.svelte`).
+- The wording comes from `about.ts`: `eyebrow`, `runBy` and `footer`.
+
+### 6.8 Landing page
+- Guests at `/` see `Landing.svelte`, whose copy lives in `about.ts` (§1: it must stay true).
+- It covers the no-cloud positioning, privacy points, features, honest operating notes (TLS and disk encryption are the admin's job), and run recipes for Docker and from source.
+
+---
+
+## 7. Security notes (summary)
+
+- **CSRF:** SvelteKit checks `Origin` for form submissions, which needs `[server] origin` set correctly in production. JSON endpoints that change state check it themselves with `isSameOrigin` (`PUT /api/group-order`).
+- **Open redirects:** `safeRedirectPath` only allows same-site paths under an expected prefix. Invite tokens are format-checked before being put in a URL.
+- **Enumeration:** non-members get 404 for groups, channels and files. Login gives the same message and timing for unknown emails. Signup may reveal that an email exists (accepted).
+- **Uploads:** random storage names, sniffed types, forced download for non-images, nosniff plus a sandbox CSP, a streaming size limit, and access checks per request.
+- **Not provided (stated honestly on the landing page):** end-to-end encryption, encryption at rest, built-in TLS.
+
+---
+
+## 8. Configuration
+
+`config.example.toml` documents every option; `docker/config.example.toml` is the starting point for containers. The sections are:
+- `[organization]`: name
+- `[server]`: host, port, origin, address_header, xff_depth
+- `[database]`: path
+- `[backup]`: enabled, directory, interval_hours, keep
+- `[login]`: max_failures_per_account, max_failures_per_address
+- `[uploads]`: enabled, directory, max_file_size_mb
+
+Relative paths resolve against the config file's folder. To add a setting:
+1. Extend `DEFAULTS` and `Config` and parse it in `parseConfig`, with a clear error.
+2. Document it in **both** example files.
+3. Add tests. `config.test.ts` checks that `config.example.toml` equals the defaults.
+
+---
+
+## 9. Operations
+
+- **Backups** (`backup.ts`): SQLite's Online Backup API via `node:sqlite` `backup()`.
+  - Each backup is a consistent snapshot, including WAL contents (proven by a test against a plain file copy). It's written as `.partial`, converted to rollback-journal mode so it's a single self-contained file, checked with `quick_check`, then renamed to `semaphore-<UTC time>.db`.
+  - Whether one is due is judged from the newest file, so restarts don't skip or repeat one.
+  - Retention keeps the newest `keep` backups, and only files matching the naming pattern are ever deleted.
+  - **Uploads are not included**: back up `[uploads] directory` separately.
+  - **To restore:** stop Semaphore, copy the backup over the database, delete `-wal`/`-shm`, then start it again.
+- **Docker:** a multi-stage build.
+  - The build stage runs on `$BUILDPLATFORM`. There are no native modules, so it never needs emulation.
+  - The runtime image is `node:26-alpine`, running as the `node` user with volumes `/data` and `/backups`. It has **no built-in config**: mount one at `/etc/semaphore/config.toml`, or it exits.
+  - The health check probes `127.0.0.1:3000/`, so keep port 3000.
+- **CI** (`.github/workflows/docker.yml`): runs the tests and type-check, then builds `linux/amd64` and `linux/arm64` and pushes to `ghcr.io/randomairborne/semaphore`.
+  - Pushes to `main` publish `latest` and `sha-…`; `vX.Y.Z` tags publish semver tags; pull requests only build.
+  - The GHCR package's visibility is set by the owner in GitHub's web UI.
+
+---
+
+## 10. Testing
+
+- **Commands:**
+  - `npm test` runs `svelte-kit sync && vitest run`. Tests live in `src/**` and `scripts/**`.
+  - `npm run check` runs svelte-check.
+- **Domain tests** use `testDb()` (an in-memory DB with every migration applied) and `makeUser()`. `makeUser` inserts users directly with **one precomputed hash** instead of hashing per user; real signup is covered in `auth.test.ts`.
+- **Script tests** spawn the real `node server.ts` / `scripts/backup.ts` from temp folders.
+- **Avoid sleeps in tests.** Await the real thing instead (e.g. `startBackupSchedule(...).firstRun`). Fixed sleeps proved flaky under load.
+- **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`), but the components themselves are only checked by running the built server and inspecting responses.
+
+---
+
+## 11. SvelteKit 3 notes (differs from SvelteKit 2)
+
+- **Config:** passed to `sveltekit({...})` in `vite.config.ts`; there's no `svelte.config.js`.
+- **`$lib` is gone:** use `#lib`, mapped through `imports` in `package.json`, with **explicit `.ts` extensions**: `#lib/server/chat.ts`.
+- **Imports:**
+  - `tsconfig.json` extends `$app/tsconfig`.
+  - `$app/environment` became `$app/env`.
+  - `SubmitFunction` and `ActionResult` come from `$app/forms`; `Handle` and `ServerInit` from `@sveltejs/kit/hooks`.
+  - `invalidateAll` still exists, but this code uses `refreshAll`.
+- **Env vars:** these would be declared in `src/env.ts`. Semaphore deliberately has none.
+- **`ActionResult`:** results carry `location`, and `App.Error` includes `status`.
+- **Generated tsconfig:** `npm install` deletes the generated `node_modules/$app/tsconfig`; run `svelte-kit sync` (which `npm test` and `npm run check` already do).
+- **Shared code run directly by Node:** files used by `server.ts` / `scripts/` (`config.ts`, `backup.ts`, `files.ts`) must use **explicit `.ts` relative imports** and only TypeScript that type-stripping can run (no enums, no parameter properties).
+
+---
+
+## 12. Decision log
+
+| Decision | Reason |
+| --- | --- |
+| `node:sqlite` instead of `better-sqlite3` | Built into Node 26; no native addon to compile in the Nix shell or in Docker |
+| Polling instead of websockets | One server, small audience; far simpler, works through any proxy |
+| Domain functions take `db` and throw `ChatError` | Unit-testable without HTTP; consistent error mapping |
+| Handles for discovery, emails private | Owner requirement (§1) |
+| Creator-only channel management | Owner asked for creators to add/delete channels and groups |
+| Removing a member isn't a ban | Simplicity; their own links are revoked. A ban list is a possible follow-up |
+| Argon2id (async), legacy scrypt upgraded on login | OWASP guidance; async avoids blocking the single event loop |
+| In-memory login limiter | Single process; restarts are rare and not attacker-triggerable |
+| Config only in TOML; `server.ts` bridges to the adapter's env | Owner requirement; the adapter only reads env, so we set it internally and clear strays |
+| Config required in production; none built into the image | Owner requirement: fail loudly rather than run on defaults |
+| Streaming uploads with busboy | `request.formData()` buffers the whole body in memory |
+| Image type sniffed from bytes; non-images forced to download | Prevents stored XSS through uploaded HTML/SVG |
+| Backups converted to rollback-journal mode | A WAL-mode copy left orphaned `-wal`/`-shm` files that pruning never removed (real bug, fixed) |
+| AUTOINCREMENT for URL-visible ids | Deleted channel ids were being reused, so stale links opened the wrong channel |
+
+---
+
+## 13. Known limitations and possible follow-ups
+
+- **Messages:** no editing or deleting, and no message search.
+- **Bans:** removed members can rejoin through someone else's link or a new invite.
+- **Notifications:** only while a Semaphore tab is open (no Web Push, by design); background tabs may be throttled to about a minute.
+- **Backups:** uploads aren't included in the automatic backups.
+- **Tab reordering:** HTML5 drag and drop doesn't work with touch. Keyboard reordering works, but there's no touch-specific gesture.
+- **`npm run dev`:** uses defaults when no `config.toml` exists, unlike production.
+- **Uploads:** files are a single upload per message submit (no resumable or chunked uploads, and no progress bar).
+
+---
+
+## 14. Working in this repository
+
+- **The owner runs `npm run dev` against `data/chat.db`.** Saving a server file reloads it, so **new migrations apply to their real database immediately**. Make migrations safe, additive or copy-and-rebuild, and test upgrading from the previous version.
+- **Git-ignored local state:** `config.toml` (local testing config), `data/`, `backups/`, `uploads/`, `build/`, `.svelte-kit/`.
+- **Commits:** stage files by name and review `git diff --cached --stat`. The owner also edits files (e.g. `flake.nix`), so don't sweep their changes into unrelated commits.
+- **Commit messages** end with the `Co-Authored-By` attribution line.
+- **Verifying a change:** build (`npm run build`), then start `node server.ts --config <temp config>` on a spare port and drive it with `curl`. Form actions need `Origin` and `x-sveltekit-action: true` headers; JSON endpoints need a matching `Origin`.

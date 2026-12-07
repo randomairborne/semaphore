@@ -1,5 +1,7 @@
 # Semaphore
 
+> For how Semaphore works inside (ground rules, architecture, data model, decisions), see [docs/DESIGN.md](docs/DESIGN.md).
+
 Semaphore is self-hosted team chat, meant to run on your own servers. There is no cloud version. It's a small SvelteKit 3 app backed by SQLite (Node's built-in `node:sqlite`, so there's no native addon to build). It's meant for a single server, not for scale.
 
 - Users register and log in with **email + password**. Passwords are hashed with **Argon2id** (Node's built-in async `crypto.argon2`, OWASP parameters, random per-password salt). Hashing runs on libuv's thread pool, so it never blocks other requests. Older scrypt hashes still work and are upgraded on the user's next login. Sessions use httpOnly cookies, and only a hash of each session token is stored.
