@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { isActionFailure, isHttpError } from '@sveltejs/kit';
+import { failFrom, formString, orError, parseId } from './http';
+import { ChatError } from './types';
+
+function catchErr(fn: () => unknown): unknown {
+	try {
+		fn();
+	} catch (e) {
+		return e;
+	}
+	throw new Error('expected throw');
+}
+
+describe('parseId', () => {
+	it('parses positive integers', () => expect(parseId('42')).toBe(42));
+	it.each(['0', '-1', '1.5', 'abc', ''])('404s on %j', (v) => {
+		const e = catchErr(() => parseId(v));
+		expect(isHttpError(e, 404)).toBe(true);
+	});
+});
+
+describe('orError', () => {
+	it('returns the value on success', () => expect(orError(() => 1)).toBe(1));
+	it('maps ChatError to an HttpError with the same status', () => {
+		const e = catchErr(() => orError(() => { throw new ChatError(403, 'nope'); }));
+		expect(isHttpError(e, 403)).toBe(true);
+	});
+	it('rethrows other errors untouched', () => {
+		const boom = new Error('boom');
+		expect(catchErr(() => orError(() => { throw boom; }))).toBe(boom);
+	});
+});
+
+describe('failFrom', () => {
+	it('maps ChatError to an ActionFailure carrying the message', () => {
+		const r = failFrom(new ChatError(400, 'bad'), { email: 'x' });
+		expect(isActionFailure(r)).toBe(true);
+		expect(r).toMatchObject({ status: 400, data: { error: 'bad', email: 'x' } });
+	});
+	it('rethrows other errors', () => {
+		expect(() => failFrom(new Error('boom'))).toThrow('boom');
+	});
+});
+
+describe('formString', () => {
+	it('returns strings and blanks out missing/file values', () => {
+		const fd = new FormData();
+		fd.set('a', 'hello');
+		fd.set('f', new Blob(['x']));
+		expect(formString(fd, 'a')).toBe('hello');
+		expect(formString(fd, 'missing')).toBe('');
+		expect(formString(fd, 'f')).toBe('');
+	});
+});

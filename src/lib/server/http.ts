@@ -1,0 +1,30 @@
+import { error, fail } from '@sveltejs/kit';
+import { ChatError } from './types';
+
+/** Parse a route param as a positive integer id, or 404. */
+export function parseId(value: string): number {
+	const n = Number(value);
+	if (!Number.isInteger(n) || n <= 0) error(404, 'Not found');
+	return n;
+}
+
+/** Run domain logic inside a load function, mapping ChatError to an HTTP error page. */
+export function orError<T>(fn: () => T): T {
+	try {
+		return fn();
+	} catch (err) {
+		if (err instanceof ChatError) error(err.status, err.message);
+		throw err;
+	}
+}
+
+/** Use in a form action's `catch`: turns ChatError into `fail(status, { error })`, rethrows anything else. */
+export function failFrom<const E extends Record<string, unknown> = {}>(err: unknown, extra: E = {} as E) {
+	if (err instanceof ChatError) return fail(err.status, { error: err.message, ...extra });
+	throw err;
+}
+
+export function formString(data: FormData, key: string): string {
+	const v = data.get(key);
+	return typeof v === 'string' ? v : '';
+}

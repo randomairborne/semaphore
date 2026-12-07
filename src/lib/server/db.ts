@@ -1,0 +1,95 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export type DB = DatabaseSync;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+	id INTEGER PRIMARY KEY,
+	email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	display_name TEXT NOT NULL,
+	password_hash TEXT NOT NULL,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	id TEXT PRIMARY KEY, -- sha256 of the cookie token
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS groups (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	owner_id INTEGER NOT NULL REFERENCES users(id),
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	role TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+	joined_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+	PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS channels (
+	id INTEGER PRIMARY KEY,
+	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+	UNIQUE (group_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+	id INTEGER PRIMARY KEY,
+	channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	body TEXT NOT NULL,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+);
+CREATE INDEX IF NOT EXISTS messages_by_channel ON messages (channel_id, id);
+
+CREATE TABLE IF NOT EXISTS invites (
+	id INTEGER PRIMARY KEY,
+	group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+	inviter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	invitee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS direct_messages (
+	id INTEGER PRIMARY KEY,
+	sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	body TEXT NOT NULL,
+	invite_id INTEGER REFERENCES invites(id) ON DELETE SET NULL,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000)
+);
+CREATE INDEX IF NOT EXISTS dm_by_sender ON direct_messages (sender_id, recipient_id, id);
+CREATE INDEX IF NOT EXISTS dm_by_recipient ON direct_messages (recipient_id, sender_id, id);
+`;
+
+/** Open (creating if needed) a SQLite database and apply the schema. Pass ':memory:' for tests. */
+export function openDb(path: string): DB {
+	if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+	const db = new DatabaseSync(path);
+	db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+	db.exec(SCHEMA);
+	return db;
+}
+
+/** Run `fn` inside a transaction, rolling back if it throws. */
+export function transaction<T>(db: DB, fn: () => T): T {
+	db.exec('BEGIN');
+	try {
+		const result = fn();
+		db.exec('COMMIT');
+		return result;
+	} catch (err) {
+		db.exec('ROLLBACK');
+		throw err;
+	}
+}

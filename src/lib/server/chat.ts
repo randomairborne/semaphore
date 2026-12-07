@@ -1,0 +1,383 @@
+import { transaction, type DB } from './db';
+import { findUserByEmail, findUserById } from './auth';
+import { ChatError, type User } from './types';
+
+export const MAX_MESSAGE_LENGTH = 4000;
+
+export interface Group {
+	id: number;
+	name: string;
+	ownerId: number;
+}
+export interface Channel {
+	id: number;
+	groupId: number;
+	name: string;
+}
+export interface Message {
+	id: number;
+	body: string;
+	createdAt: number;
+	author: { id: number; displayName: string };
+}
+export interface Member {
+	id: number;
+	email: string;
+	displayName: string;
+	role: 'owner' | 'member';
+}
+export type InviteStatus = 'pending' | 'accepted' | 'declined';
+export interface DirectMessage {
+	id: number;
+	senderId: number;
+	body: string;
+	createdAt: number;
+	invite: { id: number; groupId: number; groupName: string; status: InviteStatus } | null;
+}
+export interface Conversation {
+	user: User;
+	lastMessageAt: number;
+}
+
+// ---- validation -----------------------------------------------------------
+
+export function validateGroupName(name: string): string {
+	const trimmed = name.trim();
+	if (trimmed.length < 1 || trimmed.length > 50) {
+		throw new ChatError(400, 'Group name must be 1–50 characters.');
+	}
+	return trimmed;
+}
+
+/** Channels are slugs: "Off Topic" -> "off-topic". */
+export function normalizeChannelName(name: string): string {
+	const slug = name
+		.trim()
+		.toLowerCase()
+		.replace(/\s+/g, '-')
+		.replace(/[^a-z0-9_-]/g, '');
+	if (slug.length < 1 || slug.length > 32) {
+		throw new ChatError(400, 'Channel name must be 1–32 letters, numbers, - or _.');
+	}
+	return slug;
+}
+
+export function validateMessageBody(body: string): string {
+	const trimmed = body.trim();
+	if (!trimmed) throw new ChatError(400, 'Message cannot be empty.');
+	if (trimmed.length > MAX_MESSAGE_LENGTH) {
+		throw new ChatError(400, `Message must be at most ${MAX_MESSAGE_LENGTH} characters.`);
+	}
+	return trimmed;
+}
+
+// ---- groups ---------------------------------------------------------------
+
+export function isMember(db: DB, groupId: number, userId: number): boolean {
+	return !!db
+		.prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?')
+		.get(groupId, userId);
+}
+
+/** Creates a group owned by `ownerId` with a default #general channel. */
+export function createGroup(db: DB, ownerId: number, name: string): Group {
+	const groupName = validateGroupName(name);
+	return transaction(db, () => {
+		const groupId = Number(
+			db.prepare('INSERT INTO groups (name, owner_id) VALUES (?, ?)').run(groupName, ownerId)
+				.lastInsertRowid
+		);
+		db.prepare('INSERT INTO group_members (group_id, user_id, role) VALUES (?, ?, ?)').run(
+			groupId,
+			ownerId,
+			'owner'
+		);
+		db.prepare('INSERT INTO channels (group_id, name) VALUES (?, ?)').run(groupId, 'general');
+		return { id: groupId, name: groupName, ownerId };
+	});
+}
+
+export function listGroupsForUser(db: DB, userId: number): Group[] {
+	return db
+		.prepare(
+			`SELECT g.id, g.name, g.owner_id AS ownerId FROM groups g
+			 JOIN group_members m ON m.group_id = g.id
+			 WHERE m.user_id = ? ORDER BY g.name COLLATE NOCASE`
+		)
+		.all(userId) as unknown as Group[];
+}
+
+/** Returns the group if `userId` is a member. Non-members get a 404 so group existence isn't leaked. */
+export function getGroupForMember(db: DB, groupId: number, userId: number): Group {
+	const group = db
+		.prepare(
+			`SELECT g.id, g.name, g.owner_id AS ownerId FROM groups g
+			 JOIN group_members m ON m.group_id = g.id
+			 WHERE g.id = ? AND m.user_id = ?`
+		)
+		.get(groupId, userId) as Group | undefined;
+	if (!group) throw new ChatError(404, 'Group not found.');
+	return { ...group };
+}
+
+export function listMembers(db: DB, groupId: number, userId: number): Member[] {
+	getGroupForMember(db, groupId, userId);
+	return db
+		.prepare(
+			`SELECT u.id, u.email, u.display_name AS displayName, m.role FROM group_members m
+			 JOIN users u ON u.id = m.user_id
+			 WHERE m.group_id = ? ORDER BY m.role = 'owner' DESC, u.display_name COLLATE NOCASE`
+		)
+		.all(groupId) as unknown as Member[];
+}
+
+// ---- channels & messages --------------------------------------------------
+
+export function listChannels(db: DB, groupId: number, userId: number): Channel[] {
+	getGroupForMember(db, groupId, userId);
+	return db
+		.prepare(
+			'SELECT id, group_id AS groupId, name FROM channels WHERE group_id = ? ORDER BY name'
+		)
+		.all(groupId) as unknown as Channel[];
+}
+
+export function createChannel(db: DB, userId: number, groupId: number, name: string): Channel {
+	getGroupForMember(db, groupId, userId);
+	const channelName = normalizeChannelName(name);
+	if (db.prepare('SELECT 1 FROM channels WHERE group_id = ? AND name = ?').get(groupId, channelName)) {
+		throw new ChatError(409, `#${channelName} already exists.`);
+	}
+	const id = Number(
+		db.prepare('INSERT INTO channels (group_id, name) VALUES (?, ?)').run(groupId, channelName)
+			.lastInsertRowid
+	);
+	return { id, groupId, name: channelName };
+}
+
+/** Returns the channel if it exists in `groupId` and `userId` is a member of that group. */
+export function getChannelForMember(
+	db: DB,
+	groupId: number,
+	channelId: number,
+	userId: number
+): Channel {
+	getGroupForMember(db, groupId, userId);
+	const channel = db
+		.prepare('SELECT id, group_id AS groupId, name FROM channels WHERE id = ? AND group_id = ?')
+		.get(channelId, groupId) as Channel | undefined;
+	if (!channel) throw new ChatError(404, 'Channel not found.');
+	return { ...channel };
+}
+
+interface MessageRow {
+	id: number;
+	body: string;
+	created_at: number;
+	user_id: number;
+	display_name: string;
+}
+
+/** Most recent `limit` messages in chronological order. */
+export function listMessages(
+	db: DB,
+	groupId: number,
+	channelId: number,
+	userId: number,
+	limit = 100
+): Message[] {
+	getChannelForMember(db, groupId, channelId, userId);
+	const rows = db
+		.prepare(
+			`SELECT * FROM (
+				SELECT msg.id, msg.body, msg.created_at, u.id AS user_id, u.display_name
+				FROM messages msg JOIN users u ON u.id = msg.user_id
+				WHERE msg.channel_id = ? ORDER BY msg.id DESC LIMIT ?
+			) ORDER BY id ASC`
+		)
+		.all(channelId, limit) as unknown as MessageRow[];
+	return rows.map((r) => ({
+		id: r.id,
+		body: r.body,
+		createdAt: r.created_at,
+		author: { id: r.user_id, displayName: r.display_name }
+	}));
+}
+
+export function postMessage(
+	db: DB,
+	userId: number,
+	groupId: number,
+	channelId: number,
+	body: string
+): number {
+	getChannelForMember(db, groupId, channelId, userId);
+	const text = validateMessageBody(body);
+	return Number(
+		db.prepare('INSERT INTO messages (channel_id, user_id, body) VALUES (?, ?, ?)').run(
+			channelId,
+			userId,
+			text
+		).lastInsertRowid
+	);
+}
+
+// ---- direct messages ------------------------------------------------------
+
+function requireOtherUser(db: DB, selfId: number, otherId: number): User {
+	if (selfId === otherId) throw new ChatError(400, "You can't message yourself.");
+	const other = findUserById(db, otherId);
+	if (!other) throw new ChatError(404, 'User not found.');
+	return other;
+}
+
+export function sendDirectMessage(
+	db: DB,
+	senderId: number,
+	recipientId: number,
+	body: string
+): number {
+	requireOtherUser(db, senderId, recipientId);
+	const text = validateMessageBody(body);
+	return Number(
+		db.prepare('INSERT INTO direct_messages (sender_id, recipient_id, body) VALUES (?, ?, ?)').run(
+			senderId,
+			recipientId,
+			text
+		).lastInsertRowid
+	);
+}
+
+/** Everyone the user has exchanged DMs with, most recent first. */
+export function listConversations(db: DB, userId: number): Conversation[] {
+	const rows = db
+		.prepare(
+			`SELECT u.id, u.email, u.display_name, MAX(dm.created_at) AS last_at, MAX(dm.id) AS last_id
+			 FROM direct_messages dm
+			 JOIN users u ON u.id = CASE WHEN dm.sender_id = ? THEN dm.recipient_id ELSE dm.sender_id END
+			 WHERE dm.sender_id = ? OR dm.recipient_id = ?
+			 GROUP BY u.id ORDER BY last_id DESC`
+		)
+		.all(userId, userId, userId) as unknown as {
+		id: number;
+		email: string;
+		display_name: string;
+		last_at: number;
+	}[];
+	return rows.map((r) => ({
+		user: { id: r.id, email: r.email, displayName: r.display_name },
+		lastMessageAt: r.last_at
+	}));
+}
+
+export function listDirectMessages(
+	db: DB,
+	userId: number,
+	otherId: number,
+	limit = 100
+): { other: User; messages: DirectMessage[] } {
+	const other = requireOtherUser(db, userId, otherId);
+	const rows = db
+		.prepare(
+			`SELECT * FROM (
+				SELECT dm.id, dm.sender_id, dm.body, dm.created_at,
+				       i.id AS invite_id, i.group_id, i.status, g.name AS group_name
+				FROM direct_messages dm
+				LEFT JOIN invites i ON i.id = dm.invite_id
+				LEFT JOIN groups g ON g.id = i.group_id
+				WHERE (dm.sender_id = ? AND dm.recipient_id = ?) OR (dm.sender_id = ? AND dm.recipient_id = ?)
+				ORDER BY dm.id DESC LIMIT ?
+			) ORDER BY id ASC`
+		)
+		.all(userId, otherId, otherId, userId, limit) as unknown as {
+		id: number;
+		sender_id: number;
+		body: string;
+		created_at: number;
+		invite_id: number | null;
+		group_id: number | null;
+		status: InviteStatus | null;
+		group_name: string | null;
+	}[];
+	return {
+		other,
+		messages: rows.map((r) => ({
+			id: r.id,
+			senderId: r.sender_id,
+			body: r.body,
+			createdAt: r.created_at,
+			invite:
+				r.invite_id !== null && r.group_id !== null
+					? { id: r.invite_id, groupId: r.group_id, groupName: r.group_name!, status: r.status! }
+					: null
+		}))
+	};
+}
+
+// ---- invites --------------------------------------------------------------
+
+/**
+ * Invite a user (by email) to a group. Any member may invite. The invite is delivered
+ * as a direct message from the inviter that the invitee can accept or decline.
+ */
+export function inviteToGroup(
+	db: DB,
+	inviterId: number,
+	groupId: number,
+	inviteeEmail: string
+): { inviteId: number; invitee: User } {
+	const group = getGroupForMember(db, groupId, inviterId);
+	const invitee = findUserByEmail(db, inviteeEmail);
+	if (!invitee) throw new ChatError(404, 'No user with that email.');
+	if (invitee.id === inviterId) throw new ChatError(400, "You're already in this group.");
+	if (isMember(db, groupId, invitee.id)) {
+		throw new ChatError(409, `${invitee.displayName} is already a member.`);
+	}
+	const pending = db
+		.prepare("SELECT 1 FROM invites WHERE group_id = ? AND invitee_id = ? AND status = 'pending'")
+		.get(groupId, invitee.id);
+	if (pending) throw new ChatError(409, `${invitee.displayName} already has a pending invite.`);
+
+	return transaction(db, () => {
+		const inviteId = Number(
+			db.prepare('INSERT INTO invites (group_id, inviter_id, invitee_id) VALUES (?, ?, ?)').run(
+				groupId,
+				inviterId,
+				invitee.id
+			).lastInsertRowid
+		);
+		db.prepare(
+			'INSERT INTO direct_messages (sender_id, recipient_id, body, invite_id) VALUES (?, ?, ?, ?)'
+		).run(inviterId, invitee.id, `Invited you to join ${group.name}`, inviteId);
+		return { inviteId, invitee };
+	});
+}
+
+/** Accept or decline a pending invite. Only the invitee may respond. Returns the group id. */
+export function respondToInvite(db: DB, userId: number, inviteId: number, accept: boolean): number {
+	const invite = db
+		.prepare('SELECT group_id, invitee_id, status FROM invites WHERE id = ?')
+		.get(inviteId) as { group_id: number; invitee_id: number; status: InviteStatus } | undefined;
+	if (!invite || invite.invitee_id !== userId) throw new ChatError(404, 'Invite not found.');
+	if (invite.status !== 'pending') throw new ChatError(409, `Invite was already ${invite.status}.`);
+
+	transaction(db, () => {
+		db.prepare('UPDATE invites SET status = ? WHERE id = ?').run(
+			accept ? 'accepted' : 'declined',
+			inviteId
+		);
+		if (accept) {
+			db.prepare(
+				"INSERT OR IGNORE INTO group_members (group_id, user_id, role) VALUES (?, ?, 'member')"
+			).run(invite.group_id, userId);
+		}
+	});
+	return invite.group_id;
+}
+
+export function countPendingInvites(db: DB, userId: number): number {
+	const row = db
+		.prepare("SELECT COUNT(*) AS n FROM invites WHERE invitee_id = ? AND status = 'pending'")
+		.get(userId) as { n: number };
+	return row.n;
+}

@@ -1,0 +1,49 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import MessageComposer from '#lib/components/MessageComposer.svelte';
+	import { formatTime } from '#lib/format.ts';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+</script>
+
+<svelte:head><title>{data.other.displayName}</title></svelte:head>
+
+<div class="chat">
+	<header class="chat-header">
+		<h1>{data.other.displayName}</h1>
+		<span class="muted">{data.other.email}</span>
+	</header>
+
+	<ol class="messages">
+		{#each data.messages as msg (msg.id)}
+			{@const mine = msg.senderId !== data.other.id}
+			<li>
+				<div class="meta">
+					<strong>{mine ? 'You' : data.other.displayName}</strong>
+					<time>{formatTime(msg.createdAt)}</time>
+				</div>
+				{#if msg.invite}
+					<div class="invite">
+						<p>{mine ? 'You invited them' : 'Invited you'} to join <strong>{msg.invite.groupName}</strong></p>
+						{#if msg.invite.status === 'pending' && !mine}
+							<form method="POST" action="?/respond" use:enhance class="row">
+								<input type="hidden" name="inviteId" value={msg.invite.id} />
+								<button name="accept" value="true">Accept</button>
+								<button name="accept" value="false" class="secondary">Decline</button>
+							</form>
+						{:else}
+							<span class="status {msg.invite.status}">{msg.invite.status}</span>
+						{/if}
+					</div>
+				{:else}
+					<p class="body">{msg.body}</p>
+				{/if}
+			</li>
+		{:else}
+			<li class="muted">No messages yet. Say hi!</li>
+		{/each}
+	</ol>
+
+	<MessageComposer placeholder="Message {data.other.displayName}" error={form?.error} />
+</div>

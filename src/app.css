@@ -1,0 +1,69 @@
+:root {
+	--bg: #f7f7f8;
+	--panel: #ffffff;
+	--sidebar: #1f2330;
+	--sidebar-fg: #c9cdd8;
+	--accent: #4f6bed;
+	--border: #e3e4e8;
+	--muted: #7a7f8c;
+	--error: #c0392b;
+	--success: #23864a;
+	font-family: system-ui, -apple-system, sans-serif;
+	color: #1d1f24;
+	background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { font-size: 1.3rem; margin: 0 0 0.75rem; }
+h2 { font-size: 0.95rem; margin: 1.25rem 0 0.5rem; }
+a { color: var(--accent); text-decoration: none; }
+input, textarea, button { font: inherit; }
+input, textarea { padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; }
+button { padding: 0.45rem 0.9rem; border: 0; border-radius: 6px; background: var(--accent); color: white; cursor: pointer; }
+button.secondary { background: #e7e8ec; color: inherit; }
+button.link { background: none; color: inherit; padding: 0; text-decoration: underline; font-size: 0.85rem; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.small { font-size: 0.85rem; }
+.error { color: var(--error); }
+.success { color: var(--success); }
+.row { display: flex; gap: 0.5rem; align-items: center; }
+.padded { padding: 1.5rem 2rem; max-width: 42rem; }
+.badge { display: inline-block; background: var(--accent); color: white; border-radius: 999px; padding: 0 0.45rem; font-size: 0.75rem; margin-left: 0.3rem; }
+
+.auth { max-width: 22rem; margin: 10vh auto; background: var(--panel); padding: 2rem; border-radius: 10px; border: 1px solid var(--border); }
+.auth form { display: grid; gap: 0.75rem; }
+.auth label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+
+.app { display: grid; grid-template-columns: 15rem 1fr; height: 100vh; }
+.sidebar { background: var(--sidebar); color: var(--sidebar-fg); padding: 1rem; overflow-y: auto; }
+.sidebar header { display: flex; justify-content: space-between; align-items: center; color: white; }
+.sidebar h2 { text-transform: uppercase; font-size: 0.72rem; letter-spacing: 0.06em; color: var(--muted); }
+.sidebar ul, .channels ul, .members { list-style: none; padding: 0; margin: 0; }
+.sidebar a { color: var(--sidebar-fg); display: block; padding: 0.2rem 0.4rem; border-radius: 4px; }
+.sidebar a.active, .sidebar a:hover { background: #343a4d; color: white; }
+.sidebar .inline input { width: 100%; margin-top: 0.4rem; background: #2a2f3e; border-color: #3a4052; color: white; font-size: 0.85rem; }
+.content { overflow: hidden; display: flex; flex-direction: column; }
+
+.group { display: grid; grid-template-columns: 12rem 1fr; height: 100%; }
+.channels { border-right: 1px solid var(--border); background: var(--panel); padding: 1rem; }
+.channels h2 { margin-top: 0; }
+.channels h2 a { color: inherit; }
+.channels a { color: inherit; display: block; padding: 0.2rem 0.4rem; border-radius: 4px; }
+.channels a.active { background: #eef0fb; color: var(--accent); }
+.group-content { overflow: hidden; display: flex; flex-direction: column; }
+.members li { padding: 0.3rem 0; display: flex; gap: 0.5rem; align-items: center; }
+
+.chat { display: flex; flex-direction: column; height: 100%; }
+.chat-header { padding: 0.9rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; gap: 0.75rem; align-items: baseline; }
+.chat-header h1 { margin: 0; }
+.messages { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.messages .meta { display: flex; gap: 0.5rem; align-items: baseline; }
+.messages time { color: var(--muted); font-size: 0.75rem; }
+.messages .body { margin: 0.15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.invite { margin-top: 0.3rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); max-width: 24rem; }
+.invite p { margin: 0 0 0.4rem; }
+.status { font-size: 0.8rem; text-transform: capitalize; color: var(--muted); }
+.status.accepted { color: var(--success); }
+.composer { display: flex; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--border); background: var(--panel); }
+.composer textarea { flex: 1; resize: none; }
+.chat > .error { padding: 0 1.25rem; }
