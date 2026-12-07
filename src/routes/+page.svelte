@@ -31,10 +31,10 @@
 	<main class="padded">
 		<h1>Welcome, {data.user.displayName}</h1>
 		{#if data.groups.length}
-			<p class="muted">Pick a group from the tabs <span class="label-long">above</span><span class="label-short">below</span>, or create a new one with the + button.</p>
+			<p class="muted">Pick a group from the tabs <span class="label-long">above</span><span class="label-short">below</span>, or create or join one with the + button.</p>
 		{:else}
-			<p class="muted">You're not in any groups yet. Create one, or wait for an invite under <a href="/dm">Direct messages</a>.</p>
-			<button commandfor="new-group-dialog" command="show-modal">Create a group</button>
+			<p class="muted">You're not in any groups yet. Create one, join one with an invite link, or wait for an invite under <a href="/dm">Direct messages</a>.</p>
+			<button commandfor="new-group-dialog" command="show-modal">Create or join a group</button>
 		{/if}
 		<!-- Only reached when JavaScript is off: the dialog's form then posts here directly. -->
 		{#if form?.action === 'createGroup' && form.error}<p class="error" role="alert">{form.error}</p>{/if}

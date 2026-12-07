@@ -223,6 +223,10 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .dialog label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
 .dialog .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+/* second half of the + dialog: join with an invite link */
+.dialog-join { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.dialog-join h2 { font-size: 0.95rem; }
+.dialog-join .dialog-actions { margin-top: 0.75rem; }
 button:disabled { opacity: 0.6; cursor: default; }
 
 /* invite links */

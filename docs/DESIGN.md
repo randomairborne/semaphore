@@ -176,7 +176,7 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Landing page (guest) / welcome page (member): their direct messages, a "message @handle" form, and About. Action `createGroup` (used by the + dialog), `startDm` |
+| `/` | Landing page (guest) / welcome page (member): their direct messages, a "message @handle" form, and About. Actions `createGroup` and `openInvite` (both used by the + dialog), `startDm` |
 | `/login`, `/register`, `/logout` | Auth. `?invite=<token>` is carried through and lands on the invite afterwards |
 | `/settings` | Profile picture, handle and display name; notification permission; shows own email. Actions: `profile`, `avatar` (streaming upload), `removeAvatar` |
 | `/groups/[groupId]` | Group overview: invite by handle, invite links (create/revoke), members (remove), delete group. Actions: `createChannel`, `deleteChannel`, `deleteGroup`, `invite`, `createLink`, `revokeLink`, `removeMember` |
@@ -210,6 +210,9 @@ Domain functions enforce all of this. Routes never check permissions themselves 
   - **Uses** are claimed atomically, so a 1-use link can't be redeemed twice.
   - **Guests** see who invited them and are prompted to sign up. **Logged-in visitors** are joined by a POST the page submits itself, so a GET never changes state.
   - **Redeeming** a link also accepts any pending DM invite to the same group.
+  - **Pasting a link:** the + dialog (`NewGroupDialog.svelte`) has a second form, "join one with an invite link", posting to `/?/openInvite`.
+    - `inviteTokenFromPaste` accepts a full link, one without the scheme, or just the code, and redirects to `/invite/<token>`, whose page joins as usual. So there's no second joining path.
+    - A link for another host is refused with a message naming that server, rather than a confusing "invalid link".
 
 ### 6.4 @mentions and notifications
 - `mentions.ts` (shared) parses `@handle` only as a standalone word, so emails don't match.

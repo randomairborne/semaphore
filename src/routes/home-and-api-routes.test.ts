@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGroup, inviteToGroup, listGroupsForUser, sendDirectMessage } from '#lib/server/chat.ts';
 import { createInviteLink, revokeInviteLink } from '#lib/server/invite-links.ts';
-import { ORIGIN, event, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
+import { ORIGIN, event, failMessage, formRequest, okValue, outcome } from '#lib/server/route-test-utils.ts';
 import { disposeInstance, freshInstance, getDb } from '#lib/server/test-instance.ts';
 import { makeUser } from '#lib/server/test-utils.ts';
 import * as rootLayout from './+layout.server';
@@ -69,6 +69,29 @@ describe('home page', () => {
 		expect(bad).toMatchObject({ kind: 'fail', status: 400, data: { action: 'createGroup', name: '  ' } });
 		const guest = await outcome(() => home.actions.createGroup(event({ request: formRequest('/', { name: 'x' }) })));
 		expect(guest).toMatchObject({ kind: 'redirect', location: '/login' });
+	});
+
+	it('openInvite: goes to a pasted invite link on this server (whose page joins the group)', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const owner = makeUser(getDb(), 'owner');
+		const group = createGroup(getDb(), owner.id, 'Crew');
+		const { token } = createInviteLink(getDb(), owner.id, group.id);
+		const open = (link: string, user: typeof ada | null = ada) =>
+			outcome(() => home.actions.openInvite(event({ user, request: formRequest('/?/openInvite', { link }) })));
+		expect(await open(`${ORIGIN}/invite/${token}`)).toEqual({ kind: 'redirect', status: 303, location: `/invite/${token}` });
+		expect(await open(token)).toMatchObject({ kind: 'redirect', location: `/invite/${token}` });
+		// It only navigates; joining happens on the invite page, as when clicking the link.
+		expect(listGroupsForUser(getDb(), ada.id)).toEqual([]);
+	});
+
+	it('openInvite: explains a bad paste, keeping it so it can be fixed; guests are sent to log in', async () => {
+		const ada = makeUser(getDb(), 'ada');
+		const open = (link: string, user: typeof ada | null = ada) =>
+			outcome(() => home.actions.openInvite(event({ user, request: formRequest('/?/openInvite', { link }) })));
+		expect(await open('not a link')).toMatchObject({ kind: 'fail', status: 400, data: { action: 'openInvite', link: 'not a link' } });
+		const elsewhere = await open('https://chat.other.example/invite/AbCdEf0123456789_-xyZ');
+		expect(failMessage(elsewhere)).toMatch(/different Semaphore server/);
+		expect(await open('anything', null)).toMatchObject({ kind: 'redirect', location: '/login' });
 	});
 
 	it('startDm: opens the conversation by handle, or explains why not', async () => {

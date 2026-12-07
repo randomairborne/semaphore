@@ -31,6 +31,35 @@ export function isInviteToken(value: string | null | undefined): value is string
 	return typeof value === 'string' && TOKEN_RE.test(value);
 }
 
+/**
+ * The invite token in what someone pasted: a whole link (`https://chat.example.com/invite/<token>`,
+ * with or without the scheme) or just the token. Throws a ChatError explaining what's wrong
+ * otherwise, including when the link is for a different server than this one (`origin`).
+ */
+export function inviteTokenFromPaste(pasted: string, origin: string): string {
+	const text = pasted.trim();
+	if (isInviteToken(text)) return text;
+	let url: URL | null = null;
+	try {
+		url = new URL(text);
+	} catch {
+		// No scheme ("chat.example.com/invite/…"): read it as a link on this server's scheme.
+		try {
+			url = new URL(`//${text}`, origin);
+		} catch {
+			url = null;
+		}
+	}
+	const match = url && /^\/invite\/([^/]+)\/?$/.exec(url.pathname);
+	if (!url || !match || !isInviteToken(match[1])) {
+		throw new ChatError(400, "That doesn't look like an invite link. It should end in /invite/ and a code.");
+	}
+	if (url.host !== new URL(origin).host) {
+		throw new ChatError(400, `That link is for a different Semaphore server (${url.host}). Open it there instead.`);
+	}
+	return match[1];
+}
+
 export interface InviteLink {
 	id: number;
 	token: string;

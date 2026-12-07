@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	INVITE_LINK_TTL_MS,
 	createInviteLink,
+	inviteTokenFromPaste,
 	parseInviteLinkOptions,
 	isInviteToken,
 	listInviteLinks,
@@ -11,6 +12,46 @@ import {
 } from './invite-links';
 import { countPendingInvites, createGroup, deleteGroup, inviteToGroup, isMember, listMembers, respondToInvite } from './chat';
 import { makeUser, testDb } from './test-utils';
+
+describe('inviteTokenFromPaste', () => {
+	const token = 'AbCdEf0123456789_-xyZ';
+	const origin = 'https://chat.example.com';
+
+	it.each([
+		['the whole link', `https://chat.example.com/invite/${token}`],
+		['a link with a trailing slash', `https://chat.example.com/invite/${token}/`],
+		['a link without the scheme', `chat.example.com/invite/${token}`],
+		['a link with a port', `https://chat.example.com:443/invite/${token}`],
+		['a link with spaces around it', `  https://chat.example.com/invite/${token}\n`],
+		['a link with a query or fragment', `https://chat.example.com/invite/${token}?utm=x#top`],
+		['just the code', token]
+	])('finds the code in %s', (_, pasted) => {
+		expect(inviteTokenFromPaste(pasted, origin)).toBe(token);
+	});
+
+	it('accepts links to this server however it is reached (by host)', () => {
+		expect(inviteTokenFromPaste(`http://localhost:5173/invite/${token}`, 'http://localhost:5173')).toBe(token);
+	});
+
+	it.each([
+		['an empty box', ''],
+		['some text', 'join my group'],
+		['a link to another page', 'https://chat.example.com/groups/3'],
+		['an invite link with a bad code', 'https://chat.example.com/invite/short'],
+		['an invite link with extra path', `https://chat.example.com/invite/${token}/extra`],
+		['a code with odd characters', `${token}!`]
+	])("explains that %s isn't an invite link", (_, pasted) => {
+		expect(() => inviteTokenFromPaste(pasted, origin)).toThrow(
+			expect.objectContaining({ status: 400, message: expect.stringMatching(/doesn't look like an invite link/) })
+		);
+	});
+
+	it('says when a link is for a different server, naming it', () => {
+		expect(() => inviteTokenFromPaste(`https://chat.other.example/invite/${token}`, origin)).toThrow(
+			expect.objectContaining({ status: 400, message: expect.stringContaining('different Semaphore server (chat.other.example)') })
+		);
+	});
+});
 
 const status = (n: number) => expect.objectContaining({ status: n });
 const NOW = 1_800_000_000_000;
