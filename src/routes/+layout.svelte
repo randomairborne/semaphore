@@ -11,6 +11,7 @@
 	import { runBy } from '#lib/about.ts';
 	import GroupTabs from '#lib/components/GroupTabs.svelte';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
+	import ImageViewer from '#lib/components/ImageViewer.svelte';
 	import Toasts from '#lib/components/Toasts.svelte';
 	import {
 		notificationPermission,
@@ -115,6 +116,7 @@
 		<div class="workspace">{@render children()}</div>
 	</div>
 	<NewGroupDialog />
+	<ImageViewer />
 {:else}
 	{@render children()}
 {/if}

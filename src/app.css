@@ -223,6 +223,19 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; overscroll
 .dialog label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
 .dialog .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+/* image viewer: an uploaded picture shown large over a dark backdrop */
+.image-viewer { padding: 0; border: 0; background: transparent; max-width: 96vw; max-height: 96dvh; overflow: visible; }
+.image-viewer::backdrop { background: rgb(10 12 18 / 0.85); }
+.image-viewer figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+.image-viewer img { display: block; max-width: 96vw; max-height: calc(96dvh - 3.5rem); object-fit: contain; border-radius: 6px; background: var(--panel); box-shadow: 0 16px 48px rgb(0 0 0 / 0.45); }
+.image-viewer figcaption { display: flex; align-items: center; gap: 0.9rem; max-width: 96vw; padding: 0.4rem 0.5rem 0.4rem 0.9rem; border-radius: 999px; background: rgb(20 23 32 / 0.9); color: #e7e9ef; font-size: 0.9rem; }
+.image-viewer figcaption a { color: #b9c4ff; white-space: nowrap; }
+.image-viewer .viewer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.image-viewer .viewer-size { color: #9aa0b0; white-space: nowrap; }
+.image-viewer .viewer-close { background: transparent; color: #e7e9ef; font-size: 1.4rem; line-height: 1; padding: 0.1rem 0.5rem; border-radius: 999px; }
+.image-viewer .viewer-close:hover { background: rgb(255 255 255 / 0.12); }
+.image-attachment { cursor: zoom-in; }
+
 /* second half of the + dialog: join with an invite link */
 .dialog-join { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .dialog-join h2 { font-size: 0.95rem; }

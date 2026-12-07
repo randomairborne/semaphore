@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { formatBytes } from '#lib/files.ts';
+	import { opensInViewer } from '#lib/image-viewer.ts';
+	import { openImage } from '#lib/image-viewer.svelte.ts';
 
 	interface Attachment {
 		id: number;
@@ -22,7 +24,19 @@
 		{#each attachments as a (a.id)}
 			<li>
 				{#if a.isImage}
-					<a href="/files/{a.id}" target="_blank" rel="noopener" class="image-attachment" title="{a.name} ({formatBytes(a.size)})">
+					<!-- A plain click opens the viewer; modifier/middle clicks (and no JavaScript) still open a tab. -->
+					<a
+						href="/files/{a.id}"
+						target="_blank"
+						rel="noopener"
+						class="image-attachment"
+						title="{a.name} ({formatBytes(a.size)})"
+						onclick={(event) => {
+							if (!opensInViewer(event)) return;
+							event.preventDefault();
+							openImage({ src: `/files/${a.id}`, name: a.name, size: a.size });
+						}}
+					>
 						<img src="/files/{a.id}" alt={a.name} loading="lazy" />
 					</a>
 				{:else if a.isAudio}

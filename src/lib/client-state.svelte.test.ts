@@ -1,6 +1,7 @@
 /** The small rune-based state modules used by the browser: popups, drawers, notification permission. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeDrawer, drawer, toggleDrawer } from './drawer.svelte';
+import { closeImage, openImage, viewer } from './image-viewer.svelte';
 import {
 	notificationPermission,
 	requestNotificationPermission,
@@ -52,6 +53,18 @@ describe('drawer state', () => {
 		toggleDrawer('channels');
 		closeDrawer();
 		expect(drawer.open).toBeNull();
+	});
+});
+
+describe('image viewer state', () => {
+	it('shows one image at a time, and closes', () => {
+		closeImage();
+		expect(viewer.image).toBeNull();
+		openImage({ src: '/files/1', name: 'a.png', size: 10 });
+		openImage({ src: '/files/2', name: 'b.png', size: 20 });
+		expect(viewer.image).toEqual({ src: '/files/2', name: 'b.png', size: 20 });
+		closeImage();
+		expect(viewer.image).toBeNull();
 	});
 });
 
