@@ -1,5 +1,5 @@
 import { transaction, type DB } from './db';
-import { findPublicUserByHandle, findPublicUserById } from './auth';
+import { findPublicUserByHandle, findPublicUserById, normalizeHandle } from './auth';
 import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
 
@@ -272,6 +272,16 @@ export function postMessage(
 }
 
 // ---- direct messages ------------------------------------------------------
+
+/** Resolve the @handle someone typed to start a DM with. */
+export function findDmRecipient(db: DB, selfId: number, handle: string): PublicUser {
+	const normalized = normalizeHandle(handle);
+	if (!normalized) throw new ChatError(400, 'Enter a handle, like @ada_l.');
+	const user = findPublicUserByHandle(db, normalized);
+	if (!user) throw new ChatError(404, `No user called @${normalized}.`);
+	if (user.id === selfId) throw new ChatError(400, "You can't message yourself.");
+	return user;
+}
 
 function requireOtherUser(db: DB, selfId: number, otherId: number): PublicUser {
 	if (selfId === otherId) throw new ChatError(400, "You can't message yourself.");

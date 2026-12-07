@@ -6,6 +6,7 @@ import {
 	createGroup,
 	deleteChannel,
 	deleteGroup,
+	findDmRecipient,
 	getChannelForMember,
 	getGroupForMember,
 	inviteToGroup,
@@ -356,5 +357,24 @@ describe('removeMember', () => {
 		expect(() => removeMember(db, alice.id, group.id, alice.id)).toThrow(status(400));
 		expect(() => removeMember(db, alice.id, group.id, carol.id)).toThrow(status(404));
 		expect(() => removeMember(db, alice.id, group.id, 9999)).toThrow(status(404));
+	});
+});
+
+describe('findDmRecipient', () => {
+	it('finds another user by handle, ignoring case and a leading @', () => {
+		const { db, alice, bob } = setup();
+		expect(findDmRecipient(db, alice.id, ' @BOB ')).toEqual({ id: bob.id, handle: 'bob', displayName: 'bob' });
+	});
+	it('returns no email', () => {
+		const { db, alice } = setup();
+		expect(JSON.stringify(findDmRecipient(db, alice.id, 'bob'))).not.toMatch(/@example\.com|"email"/);
+	});
+	it('rejects blanks, unknown handles, emails and yourself', () => {
+		const { db, alice } = setup();
+		expect(() => findDmRecipient(db, alice.id, '  ')).toThrow(status(400));
+		expect(() => findDmRecipient(db, alice.id, '@')).toThrow(status(400));
+		expect(() => findDmRecipient(db, alice.id, 'nobody')).toThrow(status(404));
+		expect(() => findDmRecipient(db, alice.id, 'bob@example.com')).toThrow(status(404));
+		expect(() => findDmRecipient(db, alice.id, '@alice')).toThrow(status(400));
 	});
 });

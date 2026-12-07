@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
+	const dmError = $derived(form?.action === 'startDm' ? form.error : null);
 </script>
 
 <svelte:head><title>Semaphore</title></svelte:head>
@@ -14,5 +16,23 @@
 		<button commandfor="new-group-dialog" command="show-modal">Create a group</button>
 	{/if}
 	<!-- Only reached when JavaScript is off: the dialog's form then posts here directly. -->
-	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+	{#if form?.action === 'createGroup' && form.error}<p class="error" role="alert">{form.error}</p>{/if}
+
+	<section>
+		<h2><label for="dm-handle">Message someone</label></h2>
+		<form method="POST" action="?/startDm" use:enhance={() => ({ update }) => update({ reset: false })} class="row">
+			<input
+				id="dm-handle"
+				name="handle"
+				placeholder="@handle"
+				required
+				autocomplete="off"
+				value={form?.action === 'startDm' ? form.handle : ''}
+				aria-invalid={dmError ? 'true' : undefined}
+				aria-describedby={dmError ? 'dm-handle-error' : undefined}
+			/>
+			<button>Message</button>
+		</form>
+		{#if dmError}<p id="dm-handle-error" class="error" role="alert">{dmError}</p>{/if}
+	</section>
 </main>

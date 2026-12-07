@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { createGroup } from '#lib/server/chat.ts';
+import { createGroup, findDmRecipient } from '#lib/server/chat.ts';
 import { failFrom, formString } from '#lib/server/http.ts';
 import { getDb } from '#lib/server/instance.ts';
 import type { Actions } from './$types';
@@ -11,8 +11,18 @@ export const actions: Actions = {
 		try {
 			groupId = createGroup(getDb(), locals.user!.id, name).id;
 		} catch (err) {
-			return failFrom(err, { name });
+			return failFrom(err, { action: 'createGroup', name });
 		}
 		redirect(303, `/groups/${groupId}`);
+	},
+	startDm: async ({ request, locals }) => {
+		const handle = formString(await request.formData(), 'handle');
+		let userId: number;
+		try {
+			userId = findDmRecipient(getDb(), locals.user!.id, handle).id;
+		} catch (err) {
+			return failFrom(err, { action: 'startDm', handle });
+		}
+		redirect(303, `/dm/${userId}`);
 	}
 };
