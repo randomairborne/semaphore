@@ -6,6 +6,7 @@
 	import { onRealtime } from '#lib/realtime-client.ts';
 	import { isDirectMessageWith, mergeById } from '#lib/realtime-events.ts';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
+	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -26,8 +27,8 @@
 
 <div class="chat">
 	<header class="chat-header">
-		<h1>{data.other.displayName}</h1>
-		<span class="muted">@{data.other.handle}</span>
+		<h1>{data.other.displayName} <span class="handle">@{data.other.handle}</span></h1>
+		<DrawerToggle name="conversations" label="Chats" />
 	</header>
 
 	<ol class="messages" {@attach stickToBottom(data.other.id)}>

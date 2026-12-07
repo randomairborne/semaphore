@@ -88,7 +88,7 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
 | `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
 | `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `about.ts` (landing copy) |
-| `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, …) |
+| `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, `DrawerToggle`, `DrawerScrim`, …) |
 | `src/routes/` | Pages, actions and `+server.ts` endpoints (§5) |
 
 ---
@@ -261,6 +261,15 @@ Domain functions enforce all of this. Routes never check permissions themselves 
 - **Pages:** the channel and DM pages keep a `live` list of pushed messages and show `mergeById(data.messages, live)`. Your own post arrives both ways (pushed, and reloaded by the form); the merge drops the duplicate. `stickToBottom` keeps the list at the newest message unless you've scrolled up.
 - **Not live:** anything outside the open conversation (group tabs, channel list, the DM sidebar, the pending-invites badge, invite status changes). These update on navigation. The one exception is the welcome page's conversation list, which reloads on a `direct-message` event.
 
+### 6.10 Phones and narrow windows
+One breakpoint, `max-width: 760px` (`NARROW_SCREEN` in `drawer.ts`; a test keeps it equal to the CSS). Below it:
+- **The page never scrolls.** `.app` is `height: 100dvh` (dynamic viewport units follow the mobile address bar; plain `vh` would put the bottom under the toolbar), and `html:has(.app)` has `overflow: hidden; overscroll-behavior: none`. Every pane (messages, `.padded` pages, sidebars) scrolls inside itself. Guest pages (landing, login) still scroll normally.
+- **Safe areas:** the viewport meta has `viewport-fit=cover`, so the page draws under the notch / Dynamic Island and home indicator. The top bar, bottom bar and workspace are padded with `env(safe-area-inset-*)`, which is zero on other devices. `interactive-widget=resizes-content` makes the keyboard shrink the layout (where supported) instead of covering the composer.
+- **Group tabs** become a bar fixed along the bottom. It hides while the composer has focus, to leave room for the keyboard.- **Channel list:** a drawer from the left. **DM list:** a drawer from the right; at `/dm` itself the list is the page. `DrawerToggle` (in page headers) opens one, and `DrawerScrim` closes it (tap outside, Escape, or any navigation). Which drawer is open is shared state in `drawer.svelte.ts`. A closed drawer is `visibility: hidden`, so it's out of the tab order and hidden from screen readers.
+- **Members panel:** an overlay with a close button, closed by default. It keeps a separate open/closed state for narrow and wide screens, and CSS picks the one that applies, so there's no flash of the panel before hydration.
+- **Labels:** `.label-long` / `.label-short` swap wording ("Direct messages" → "DMs", "File uploads" → "Files", "tabs above" → "tabs below"). The notification prompt becomes a bell, with its text kept for screen readers (`.collapse-label`).
+- **Fields use at least 16px text**, because iOS Safari zooms the page into any smaller field when it's focused.
+
 ---
 
 ## 7. Security notes (summary)
@@ -316,7 +325,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Domain tests** use `testDb()` (an in-memory DB with every migration applied) and `makeUser()`. `makeUser` inserts users directly with **one precomputed hash** instead of hashing per user; real signup is covered in `auth.test.ts`.
 - **Script tests** spawn the real `node server.ts` / `scripts/backup.ts` from temp folders.
 - **Avoid sleeps in tests.** Await the real thing instead (e.g. `startBackupSchedule(...).firstRun`). Fixed sleeps proved flaky under load.
-- **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`, `realtime-events.ts`, `realtime-client.ts` with a fake socket), but the components themselves are only checked by running the built server and inspecting responses.
+- **What unit tests can't reach:** UI behaviour (drag and drop, popups, notifications) has its logic extracted into pure modules that are tested (`reorder.ts`, `toasts.ts`, `forms.ts`, `notifications.ts`, `files.ts`, `realtime-events.ts`, `realtime-client.ts` with a fake socket, `drawer.ts`), but the components themselves are only checked by running the built server and inspecting responses. For layout, the installed Chrome can be driven headless over the DevTools protocol, using Node's built-in `WebSocket` (no npm package): `Emulation.setDeviceMetricsOverride` plus `Emulation.setSafeAreaInsetsOverride` emulate a phone with a Dynamic Island, and `Page.captureScreenshot` takes a screenshot. Under the sandbox, Chrome has to be started outside it.
 
 ---
 

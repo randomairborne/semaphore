@@ -7,6 +7,9 @@
 	import { onRealtime } from '#lib/realtime-client.ts';
 	import { isChannelMessageFor, mergeById } from '#lib/realtime-events.ts';
 	import { stickToBottom } from '#lib/stick-to-bottom.ts';
+	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
+	import { NARROW_SCREEN } from '#lib/drawer.ts';
+	import { MediaQuery } from 'svelte/reactivity';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -22,7 +25,18 @@
 			if (isChannelMessageFor(event, groupId, channelId)) live = [...live, event.message];
 		});
 	});
-	let showMembers = $state(true);
+
+	// The members panel starts open beside the chat on wide screens, but closed on narrow ones,
+	// where it covers the chat. Each keeps its own state, and CSS shows the one for the current
+	// width (classes below), so a phone never flashes the panel before the script has loaded.
+	const narrow = new MediaQuery(NARROW_SCREEN, false);
+	let membersWide = $state(true);
+	let membersNarrow = $state(false);
+	const showMembers = $derived(narrow.current ? membersNarrow : membersWide);
+	function toggleMembers() {
+		if (narrow.current) membersNarrow = !membersNarrow;
+		else membersWide = !membersWide;
+	}
 	const myHandle = $derived(data.user?.handle);
 	const uploadsOn = $derived(data.uploads.serverEnabled && data.channel.uploadsEnabled);
 	const sendError = $derived(form?.action === 'send' ? form.error : undefined);
@@ -33,6 +47,7 @@
 <div class="channel-view">
 	<div class="chat">
 		<header class="chat-header">
+			<DrawerToggle name="channels" label="Channels" />
 			<h1># {data.channel.name}</h1>
 			{#if data.isOwner && data.uploads.serverEnabled}
 				<!-- Channel setting for the group creator: allow or forbid file uploads here. -->
@@ -44,7 +59,8 @@
 						aria-checked={data.channel.uploadsEnabled}
 						title={data.channel.uploadsEnabled ? 'Members can attach files here. Click to turn off.' : 'File uploads are off here. Click to turn on.'}
 					>
-						File uploads: {data.channel.uploadsEnabled ? 'On' : 'Off'}
+						<span class="label-long">File uploads:</span><span class="label-short">Files:</span>
+						{data.channel.uploadsEnabled ? 'On' : 'Off'}
 					</button>
 				</form>
 			{/if}
@@ -52,7 +68,7 @@
 				class="secondary small members-toggle"
 				aria-expanded={showMembers}
 				aria-controls="members-panel"
-				onclick={() => (showMembers = !showMembers)}
+				onclick={toggleMembers}
 			>
 				Members ({data.members.length})
 			</button>
@@ -89,17 +105,24 @@
 		{#if form?.action === 'setUploads' && form.error}<p class="error composer-error">{form.error}</p>{/if}
 	</div>
 
-	{#if showMembers}
-		<aside id="members-panel" class="members-panel" aria-label="People in #{data.channel.name}">
+	<aside
+		id="members-panel"
+		class="members-panel"
+		class:wide-open={membersWide}
+		class:narrow-open={membersNarrow}
+		aria-label="People in #{data.channel.name}"
+	>
+			<div class="members-head">
 			<h2>Members — {data.members.length}</h2>
-			<ul>
-				{#each data.members as m (m.id)}
-					<li>
-						<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
-						{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
-					</li>
-				{/each}
-			</ul>
-		</aside>
-	{/if}
+			<button type="button" class="icon members-close" aria-label="Close members" onclick={() => (membersNarrow = false)}>×</button>
+		</div>
+		<ul>
+			{#each data.members as m (m.id)}
+				<li>
+					<a href="/dm/{m.id}" title="@{m.handle}">{m.displayName}</a>
+					{#if m.role === 'owner'}<span class="badge">creator</span>{/if}
+				</li>
+			{/each}
+		</ul>
+	</aside>
 </div>

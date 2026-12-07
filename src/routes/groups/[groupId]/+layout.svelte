@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import DrawerScrim from '#lib/components/DrawerScrim.svelte';
 	import { confirmSubmit } from '#lib/confirm.ts';
+	import { DRAWER_IDS } from '#lib/drawer.ts';
+	import { drawer } from '#lib/drawer.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -13,8 +16,10 @@
 	);
 </script>
 
-<div class="split">
-	<nav class="sidebar" aria-label="Channels">
+<!-- On narrow screens the channel list is a drawer from the left (see DrawerToggle in the pages). -->
+<div class="split drawer-left" class:drawer-open={drawer.open === 'channels'}>
+	<DrawerScrim />
+	<nav class="sidebar" id={DRAWER_IDS.channels} aria-label="Channels">
 		<h2><a href={groupHref} class:active={page.url.pathname === groupHref}>{data.group.name}</a></h2>
 		<ul>
 			{#each data.channels as channel (channel.id)}

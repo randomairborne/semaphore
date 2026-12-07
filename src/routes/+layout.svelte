@@ -75,11 +75,12 @@
 				{#if notificationPermission.value === 'default'}
 					<button class="notify-prompt" onclick={requestNotificationPermission} title="Get a notification when someone @mentions you">
 						<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.5a4 4 0 0 0-4 4v2.7L2.6 11h10.8L12 8.2V5.5a4 4 0 0 0-4-4ZM6.3 12.5a1.8 1.8 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
-						Enable notifications
+						<!-- On phones only the bell shows; the text stays for screen readers. -->
+						<span class="collapse-label">Enable notifications</span>
 					</button>
 				{/if}
 				<a href="/dm" class="tab" class:active={isActive('/dm')}>
-					Direct messages
+					<span class="label-long">Direct messages</span><span class="label-short">DMs</span>
 					{#if data.pendingInvites > 0}<span class="badge" title="Pending invites">{data.pendingInvites}</span>{/if}
 				</a>
 				<a href="/settings" class="who" class:active={isActive('/settings')} title="Profile settings">

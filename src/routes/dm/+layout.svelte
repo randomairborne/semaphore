@@ -1,12 +1,18 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import DrawerScrim from '#lib/components/DrawerScrim.svelte';
+	import { DRAWER_IDS } from '#lib/drawer.ts';
+	import { drawer } from '#lib/drawer.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+	// On narrow screens, /dm itself is just the list; inside a conversation it's a drawer from the right.
+	const listOnly = $derived(page.url.pathname === '/dm');
 </script>
 
-<div class="split">
-	<nav class="sidebar" aria-label="Conversations">
+<div class="split drawer-right" class:drawer-open={drawer.open === 'conversations'} class:list-only={listOnly}>
+	<DrawerScrim />
+	<nav class="sidebar" id={DRAWER_IDS.conversations} aria-label="Conversations">
 		<h2>Direct messages</h2>
 		<ul>
 			{#each data.conversations as convo (convo.user.id)}

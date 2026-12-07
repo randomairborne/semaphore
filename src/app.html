@@ -2,7 +2,10 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- viewport-fit=cover: draw under the notch / Dynamic Island and home indicator; app.css pads
+		     with env(safe-area-inset-*). resizes-content: the on-screen keyboard shrinks the layout
+		     (and so 100dvh) instead of covering the composer, where browsers support it. -->
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
 		<meta name="theme-color" content="#1f2330" />
 		%sveltekit.head%

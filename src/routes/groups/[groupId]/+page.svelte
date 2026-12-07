@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import CopyButton from '#lib/components/CopyButton.svelte';
+	import DrawerToggle from '#lib/components/DrawerToggle.svelte';
 	import { confirmSubmit } from '#lib/confirm.ts';
 	import { formatTimeUntil } from '#lib/format.ts';
 	import { DEFAULT_EXPIRY_MS, EXPIRY_CHOICES, MAX_USES_CHOICES, choiceValue } from '#lib/invite-options.ts';
@@ -15,8 +16,11 @@
 <svelte:head><title>{data.group.name} · Semaphore</title></svelte:head>
 
 <main class="padded">
-	<h1>{data.group.name}</h1>
-	<p class="muted">Pick a channel on the left to start chatting.</p>
+	<div class="page-head">
+		<DrawerToggle name="channels" label="Channels" />
+		<h1>{data.group.name}</h1>
+	</div>
+	<p class="muted"><span class="label-long">Pick a channel on the left to start chatting.</span><span class="label-short">Open <strong>Channels</strong> to pick one and start chatting.</span></p>
 
 	<section>
 		<h2>Invite someone</h2>
