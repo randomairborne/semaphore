@@ -12,6 +12,7 @@
 	import GroupTabs from '#lib/components/GroupTabs.svelte';
 	import NewGroupDialog from '#lib/components/NewGroupDialog.svelte';
 	import ImageViewer from '#lib/components/ImageViewer.svelte';
+	import PdfViewer from '#lib/components/PdfViewer.svelte';
 	import PageAlert from '#lib/components/PageAlert.svelte';
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
 	import { receivePage } from '#lib/paging.svelte.ts';
@@ -162,6 +163,7 @@
 	</div>
 	<NewGroupDialog />
 	<ImageViewer />
+	<PdfViewer />
 	<PageAlert />
 	<ContextMenu />
 {:else}

@@ -48,13 +48,15 @@ describe('posting files', () => {
 		const { db, bob, group, general } = setup();
 		postMessage(db, bob.id, group.id, general.id, 'two files', [
 			upload({ originalName: 'cat.png', mimeType: 'image/png', size: 100 }),
-			upload({ originalName: 'plan.pdf', size: 2048 })
+			upload({ originalName: 'plan.pdf', mimeType: 'application/pdf', size: 2048 }),
+			upload({ originalName: 'notes.txt', size: 10 })
 		]);
 		const [msg] = listMessages(db, group.id, general.id, bob.id);
 		expect(msg.body).toBe('two files');
-		expect(msg.attachments.map(({ name, size, isImage, isAudio }) => ({ name, size, isImage, isAudio }))).toEqual([
-			{ name: 'cat.png', size: 100, isImage: true, isAudio: false },
-			{ name: 'plan.pdf', size: 2048, isImage: false, isAudio: false }
+		expect(msg.attachments.map(({ name, size, isImage, isAudio, isPdf }) => ({ name, size, isImage, isAudio, isPdf }))).toEqual([
+			{ name: 'cat.png', size: 100, isImage: true, isAudio: false, isPdf: false },
+			{ name: 'plan.pdf', size: 2048, isImage: false, isAudio: false, isPdf: true },
+			{ name: 'notes.txt', size: 10, isImage: false, isAudio: false, isPdf: false }
 		]);
 	});
 

@@ -24,6 +24,7 @@
 		"@types/node": "^26.6.11",
 		"@types/ws": "^8.18.2",
 		"@vitest/coverage-v8": "^5.1.2",
+		"pdfjs-dist": "^6.5.438",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
 		"typescript": "^6.0.3",

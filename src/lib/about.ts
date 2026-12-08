@@ -69,7 +69,7 @@ export const FEATURES: Point[] = [
 	},
 	{
 		title: 'Images and files',
-		body: 'Attach images and files to channel messages and direct messages, up to a size you set. Only the people in that group or conversation can open them, and group creators can turn uploads off per channel.'
+		body: 'Attach images and files to channel messages and direct messages, up to a size you set. PDFs open in a built-in viewer. Only the people in that group or conversation can open them, and group creators can turn uploads off per channel.'
 	},
 	{
 		title: 'Membership control',

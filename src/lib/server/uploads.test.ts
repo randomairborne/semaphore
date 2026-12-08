@@ -6,6 +6,7 @@ import {
 	attachmentHeaders,
 	isInlineAudio,
 	isInlineImage,
+	isViewablePdf,
 	parseRange,
 	removeStoredFiles,
 	sanitizeFileName,
@@ -39,7 +40,6 @@ describe('sniffMimeType', () => {
 	it.each([
 		['SVG (can carry scripts)', text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
 		['HTML', text('<!doctype html><script>alert(1)</script>')],
-		['PDF', text('%PDF-1.7')],
 		['plain text', text('hello')],
 		['too short to tell', bytes(0x89)]
 	])('treats %s as a plain download', (_, b) => {
@@ -48,6 +48,33 @@ describe('sniffMimeType', () => {
 	it('ignores what the file is called', () => {
 		// sniffMimeType only sees bytes, so "photo.png" containing HTML stays a download.
 		expect(sniffMimeType(text('<html>'))).toBe('application/octet-stream');
+	});
+});
+
+describe('PDF sniffing', () => {
+	it.each([
+		['PDF 1.7', text('%PDF-1.7\n%âãÏÓ')],
+		['PDF 2.0', text('%PDF-2.0\n')],
+		['PDF 1.4', text('%PDF-1.4')]
+	])('recognises %s as application/pdf', (_, b) => {
+		expect(sniffMimeType(b)).toBe('application/pdf');
+		expect(isViewablePdf('application/pdf')).toBe(true);
+		expect(isInlineImage('application/pdf')).toBe(false);
+		expect(isInlineAudio('application/pdf')).toBe(false);
+	});
+	it.each([
+		['text mentioning %PDF- later on', text('notes: %PDF-1.7')],
+		['a header with no version', text('%PDF-')],
+		['a header with a non-digit version', text('%PDF-x.y')],
+		['a PostScript file', text('%!PS-Adobe-3.0')],
+		['lowercase', text('%pdf-1.7')]
+	])('does not mistake %s for a PDF', (_, b) => {
+		expect(sniffMimeType(b)).toBe('application/octet-stream');
+	});
+	it('only calls the recorded PDF type viewable', () => {
+		for (const mime of ['application/octet-stream', 'image/png', 'audio/mpeg', 'application/x-pdf']) {
+			expect(isViewablePdf(mime)).toBe(false);
+		}
 	});
 });
 
@@ -185,6 +212,13 @@ describe('attachmentHeaders', () => {
 		expect(h['content-disposition']).toMatch(/^inline; filename="song.mp3"/);
 		expect(h['accept-ranges']).toBe('bytes');
 		expect(h['x-content-type-options']).toBe('nosniff');
+		expect(h['content-security-policy']).toBe("default-src 'none'; sandbox");
+	});
+	it('still forces PDFs to download as an opaque type: only the in-app viewer shows them', () => {
+		const h = attachmentHeaders({ originalName: 'plan.pdf', mimeType: 'application/pdf', size: 5 });
+		expect(h['content-type']).toBe('application/octet-stream');
+		expect(h['content-disposition']).toMatch(/^attachment; filename="plan.pdf"/);
+		expect(h['accept-ranges']).toBe('bytes'); // PDF.js fetches large files in ranges
 		expect(h['content-security-policy']).toBe("default-src 'none'; sandbox");
 	});
 	it('forces everything else to download as an opaque type', () => {

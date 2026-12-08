@@ -597,6 +597,43 @@ describe('GET /files/[id]', () => {
 		expect(beyond.headers.get('content-range')).toBe(`bytes */${mp3.length}`);
 	});
 
+	it('marks a PDF for the in-app viewer, but serves it only as a download, in ranges for PDF.js', async () => {
+		const { alice, bob, params } = setup();
+		// Recognised from its bytes, whatever the browser claimed.
+		const pdf = Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'latin1');
+		const { id } = await upload(alice, params, new File([pdf], 'plan.pdf', { type: 'text/plain' }));
+		const [msg] = (await okValue<{ messages: { attachments: { isPdf: boolean; isImage: boolean; isAudio: boolean }[] }[] }>(() =>
+			channelPage.load(event({ user: bob, params }))
+		)).messages;
+		expect(msg.attachments[0]).toMatchObject({ isPdf: true, isImage: false, isAudio: false });
+
+		const get = (range?: string) =>
+			okValue<Response>(() =>
+				files.GET(
+					event({
+						user: bob,
+						params: { id: String(id) },
+						request: new Request(`${ORIGIN}/files/${id}`, { headers: range ? { range } : {} })
+					})
+				)
+			);
+		const whole = await get();
+		expect(whole.headers.get('content-type')).toBe('application/octet-stream');
+		expect(whole.headers.get('content-disposition')).toMatch(/^attachment; filename="plan.pdf"/);
+		expect(whole.headers.get('content-security-policy')).toContain('sandbox');
+		expect(Buffer.from(await whole.arrayBuffer())).toEqual(pdf);
+		const part = await get('bytes=0-4');
+		expect(part.status).toBe(206);
+		expect(Buffer.from(await part.arrayBuffer()).toString()).toBe('%PDF-');
+
+		// Someone who claims PDF for a file that isn't one gets a plain download, with no viewer.
+		await upload(alice, params, new File(['not really'], 'fake.pdf', { type: 'application/pdf' }));
+		const [, fake] = (await okValue<{ messages: { attachments: { isPdf: boolean }[] }[] }>(() =>
+			channelPage.load(event({ user: bob, params }))
+		)).messages;
+		expect(fake.attachments[0].isPdf).toBe(false);
+	});
+
 	it('serves an HTML upload as a download, never as a page', async () => {
 		const { alice, params } = setup();
 		const { id } = await upload(alice, params, new File(['<script>alert(1)</script>'], 'x.html', { type: 'text/html' }));

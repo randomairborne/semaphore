@@ -35,7 +35,7 @@ describe('direct message notifications', () => {
 		expect(directMessagePreview(dm({ invite: { id: 1, groupId: 2, groupName: 'Crew', status: 'pending' } }).message)).toBe(
 			'Invited you to join Crew'
 		);
-		const file = { id: 1, name: 'a.png', size: 1, isImage: true, isAudio: false };
+		const file = { id: 1, name: 'a.png', size: 1, isImage: true, isAudio: false, isPdf: false };
 		expect(directMessagePreview(dm({ body: '', attachments: [file] }).message)).toBe('Sent a file');
 		expect(directMessagePreview(dm({ body: ' ', attachments: [file, { ...file, id: 2 }] }).message)).toBe('Sent 2 files');
 		const long = directMessagePreview(dm({ body: 'x'.repeat(500) }).message);

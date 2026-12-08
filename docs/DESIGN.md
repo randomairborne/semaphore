@@ -45,7 +45,7 @@ browser ──HTTP + WebSocket──▶ reverse proxy (TLS, admin's) ──▶ n
                                   data/chat.db + WAL                random names, see §6.6
 ```
 
-- **Stack:** SvelteKit 3 (Svelte 5 runes), TypeScript, `@sveltejs/adapter-node`, Node 26, SQLite via the built-in `node:sqlite`. Runtime npm dependencies: `smol-toml` (config), `busboy` (streaming multipart) and `ws` (the live-update WebSocket server). There are no native addons.
+- **Stack:** SvelteKit 3 (Svelte 5 runes), TypeScript, `@sveltejs/adapter-node`, Node 26, SQLite via the built-in `node:sqlite`. Runtime npm dependencies: `smol-toml` (config), `busboy` (streaming multipart) and `ws` (the live-update WebSocket server). There are no native addons. `pdfjs-dist` (the PDF viewer, §6.6) is a dev dependency because Vite bundles it into the browser code. Its optional `@napi-rs/canvas` is a prebuilt native module that PDF.js only uses under Node. It gets installed at build time but is never loaded, and `npm prune --omit=dev` keeps it out of the runtime image.
 - **Domain logic lives in plain functions** in `src/lib/server/*.ts` that take a `db` as their first argument and throw `ChatError(status, message)`. Routes stay thin: they parse input, call the domain, and translate errors with `orError` (loads, giving an error page) or `failFrom` (actions, giving `fail()` with `{ error }`). This is what makes almost everything unit-testable against an in-memory database.
 - **Live updates use a WebSocket** at `/realtime` (§6.9). Actions push new messages and mentions to the people allowed to see them, once the write has committed. There is no polling.
 
@@ -70,6 +70,7 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | --- | --- |
 | `server.ts` | Production entry point (§2.1) |
 | `scripts/backup.ts` | `npm run backup [-- --config path]`: on-demand backup |
+| `scripts/pdfjs-assets.ts` | Vite plugin: serves PDF.js's data files at `/pdfjs/` in dev and copies them into the client build (§6.6) |
 | `src/hooks.server.ts` | `init` (startup) and `handle` (session lookup + access policy) |
 | `src/lib/server/db.ts` | Connection, `PRAGMAS`, `MIGRATIONS`, `transaction()` |
 | `src/lib/server/config.ts` | `config.toml` schema, validation, config lookup, adapter env mapping |
@@ -89,8 +90,8 @@ Under `vite dev`, `instance.ts` finds the config itself (never reading `process.
 | `src/lib/server/shutdown.ts` | Graceful shutdown on SIGINT/SIGTERM/SIGQUIT (run directly by Node from `server.ts`; §9) |
 | `src/lib/server/http.ts` | `orError`, `failFrom`, `parseId`, `safeRedirectPath`, `isSameOrigin`, `requireUser` |
 | `src/lib/server/types.ts` | `PublicUser`, `Account`, `ChatError` |
-| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `last-channel.ts` (returning to a group's last channel), `about.ts` (landing copy) |
-| `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `GroupTabs`, `Toasts`, `Landing`, `DrawerToggle`, `DrawerScrim`, …) |
+| `src/lib/*.ts` (non-server) | Shared by browser and server: `files.ts` (limits, `formatBytes`), `mentions.ts` (parser), `forms.ts` (error wording), `reorder.ts`, `toasts.ts`, `notifications.ts`, `realtime-events.ts` (socket event types and matching), `realtime-client.ts` (the browser's socket), `stick-to-bottom.ts`, `last-channel.ts` (returning to a group's last channel), `pdf-viewer.ts` (PDF.js options, zoom and page helpers), `pdfjs.ts` (loads PDF.js on first use), `about.ts` (landing copy) |
+| `src/lib/components/` | Svelte components (`MessageComposer`, `Attachments`, `ImageViewer`, `PdfViewer`, `GroupTabs`, `Toasts`, `Landing`, `DrawerToggle`, `DrawerScrim`, …) |
 | `src/routes/` | Pages, actions and `+server.ts` endpoints (§5) |
 
 ---
@@ -276,6 +277,13 @@ Domain functions enforce all of this. Routes never check permissions themselves 
     - Modifier and middle clicks still open a tab (`opensInViewer`), and the link still works without JavaScript.
   - MP3s are also recognised from their bytes (an ID3v2 tag, or an MPEG Layer III frame header; AAC and other layers don't match). They're served inline as `audio/mpeg` and shown with the browser's own `<audio controls>` player, with the file name as a download link.
   - The type is decided once, at upload. MP3s uploaded before this was added are still recorded as plain files and stay download links. The owner chose not to re-check old uploads.
+  - **PDFs** are recognised from their bytes (`%PDF-` and a version digit at the start; the format allows up to 1 KB of junk first, but only 16 bytes are sniffed). They're recorded as `application/pdf` (`isPdf` on the attachment), but **still served as downloads**, like any other non-image. The browser's own PDF viewer never runs on them.
+    - A plain click opens them in `PdfViewer.svelte` (one per page in the root layout, opened via `pdf-viewer.svelte.ts`, a native modal `<dialog>` like the image viewer). Modifier clicks and no JavaScript download the file.
+    - PDF.js fetches `/files/<id>` itself (with byte ranges for large files) and draws each page onto a canvas as it scrolls near the view (an `IntersectionObserver` per page). Canvases follow the device pixel ratio, capped at 16.7 megapixels (`canvasSize`).
+    - The toolbar has a page box, zoom (steps relative to fit-to-width; `+`/`-`/`0` keys), and Download. Zooming keeps the same page in view.
+    - PDF.js is loaded with a dynamic `import()` on first use, so other pages don't download it. Its worker is bundled by Vite. Its data files (CMaps, standard fonts, wasm image decoders, an ICC profile) are fetched by name from `/pdfjs/<folder>/`, so `scripts/pdfjs-assets.ts` serves them from `node_modules` in dev and emits them into the client build. Nothing comes from a CDN (§1).
+    - **Uploaded PDFs are untrusted**, so `documentOptions` sets `isEvalSupported: false` (font code is never compiled with `new Function`, the route of CVE-2024-4367) and `enableXfa: false`. No annotation or text layer is drawn, so links and forms inside a PDF do nothing. PDF scripts never run: PDF.js's scripting sandbox isn't loaded, and its QuickJS files aren't shipped.
+    - As with MP3s, PDFs uploaded before this was added stay plain download links.
   - Everything else, including SVG and HTML, is served as `application/octet-stream` with `Content-Disposition: attachment`.
   - A single byte `Range` is honoured (206, or 416 when unsatisfiable; `parseRange`). Audio needs it to seek, and Safari won't play audio at all without it.
   - Every response also sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
@@ -409,6 +417,7 @@ The page follows the device's light/dark setting; there's no switch in the app.
 - `:root` in `app.css` sets `color-scheme: light dark`. Every colour that sits on a page surface is a custom property there, written `light-dark(light, dark)`. Rules use the tokens, never a literal.
 - **Two accent and error tokens.** `--accent` and `--error` are for text, borders and outlines, so they get lighter in dark mode. `--accent-bg` and `--error-bg` stay the same in both, because white text sits on them (buttons, badges).
 - **Always-dark surfaces keep literals:** the top bar, bottom tab bar, page alert, image viewer and the landing page's code block look the same in both schemes. The signal yellow (`--signal`, `#e9b949`) also stays the same.
+- The PDF viewer is always dark too, like the image viewer.
 - `color-scheme` lets the browser theme scrollbars and native controls. Inputs, selects and dialogs still set `--panel` / `--text` explicitly, so they match the app.
 - `app.html` has one `theme-color` meta per scheme, matching `--topbar`.
 - `src/lib/theme.test.ts` checks text/surface token pairs for at least 4.5:1 contrast in both schemes, and that `theme-color` matches `--topbar`. In light mode, `--accent` on `--bg` and on `--accent-soft` falls short (about 4:1). That was true before dark mode existed, so those two pairs are checked only in dark mode.
@@ -528,6 +537,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 | Backups converted to rollback-journal mode | A WAL-mode copy left orphaned `-wal`/`-shm` files that pruning never removed (real bug, fixed) |
 | Own graceful shutdown instead of the adapter's | The adapter's handler waited on open WebSockets (up to 30 s, past Docker's 10 s SIGKILL), never closed the database or stopped backups, and ignored SIGQUIT |
 | Dark mode via `light-dark()` tokens, following the device only | Owner's request: no toggle, just match the system. One set of tokens in `:root`, so no duplicated `@media (prefers-color-scheme)` rules |
+| PDFs shown with PDF.js, bundled; the file itself still served as a download | Owner's request. The browser's built-in viewer would need PDFs served inline in Semaphore's origin, and it doesn't work under the sandbox CSP anyway. PDF.js draws to canvases from fetched bytes, so the download headers stay as strict as for any file. Bundled and self-served, because a CDN would break §1 |
 | AUTOINCREMENT for URL-visible ids | Deleted channel ids were being reused, so stale links opened the wrong channel |
 
 ---
@@ -542,6 +552,7 @@ Relative paths resolve against the config file's folder. To add a setting:
 - **Tab reordering:** HTML5 drag and drop doesn't work with touch. Keyboard reordering works, but there's no touch-specific gesture.
 - **`npm run dev`:** uses defaults when no `config.toml` exists, unlike production.
 - **Uploads:** files are a single upload per message submit (no resumable or chunked uploads, and no progress bar).
+- **PDF viewer:** pages are pictures only. There's no text selection, search, outline/thumbnails, clickable links, form filling or printing from the viewer (download the file for those). Password-protected PDFs aren't opened (the viewer says so). PDFs uploaded before the viewer existed stay downloads.
 
 ---
 

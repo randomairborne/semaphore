@@ -2,6 +2,7 @@
 	import { formatBytes } from '#lib/files.ts';
 	import { opensInViewer } from '#lib/image-viewer.ts';
 	import { openImage } from '#lib/image-viewer.svelte.ts';
+	import { openPdf } from '#lib/pdf-viewer.svelte.ts';
 
 	interface Attachment {
 		id: number;
@@ -9,6 +10,7 @@
 		size: number;
 		isImage: boolean;
 		isAudio: boolean;
+		isPdf: boolean;
 	}
 	let { attachments }: { attachments: Attachment[] } = $props();
 </script>
@@ -50,6 +52,23 @@
 						</figcaption>
 						<audio controls preload="metadata" src="/files/{a.id}" aria-label="Play {a.name}"></audio>
 					</figure>
+				{:else if a.isPdf}
+					<!-- A plain click opens the PDF viewer; modifier/middle clicks (and no JavaScript) download it. -->
+					<a
+						href="/files/{a.id}"
+						download={a.name}
+						class="file-attachment pdf-attachment"
+						title="View {a.name}"
+						onclick={(event) => {
+							if (!opensInViewer(event)) return;
+							event.preventDefault();
+							openPdf({ src: `/files/${a.id}`, name: a.name, size: a.size });
+						}}
+					>
+						<span class="file-kind" aria-hidden="true">PDF</span>
+						<span class="file-name">{a.name}</span>
+						<span class="file-size">{formatBytes(a.size)}</span>
+					</a>
 				{:else}
 					<a href="/files/{a.id}" download={a.name} class="file-attachment">
 						{@render fileIcon()}

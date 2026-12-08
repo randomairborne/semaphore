@@ -3,7 +3,7 @@ import { expiryFor } from '../disappearing';
 import { findPublicUserByHandle, findPublicUserById, normalizeHandle } from './auth';
 import { recordMentions } from './mentions';
 import { ChatError, type PublicUser } from './types';
-import { isInlineAudio, isInlineImage, type StoredUpload } from './uploads';
+import { isInlineAudio, isInlineImage, isViewablePdf, type StoredUpload } from './uploads';
 import { MAX_FILES_PER_MESSAGE } from '../files';
 
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -32,6 +32,8 @@ export interface Attachment {
 	isImage: boolean;
 	/** True for recognised audio (MP3), which gets a player rather than just a download link. */
 	isAudio: boolean;
+	/** True for PDFs, which open in the in-app PDF viewer rather than straight to a download. */
+	isPdf: boolean;
 }
 export interface Message {
 	id: number;
@@ -475,7 +477,8 @@ function attachmentsFor(
 			name: r.original_name,
 			size: r.size,
 			isImage: isInlineImage(r.mime_type),
-			isAudio: isInlineAudio(r.mime_type)
+			isAudio: isInlineAudio(r.mime_type),
+			isPdf: isViewablePdf(r.mime_type)
 		});
 		byMessage.set(r.owner_id, list);
 	}

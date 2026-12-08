@@ -51,19 +51,32 @@ function isMp3(b: Uint8Array): boolean {
 const AUDIO_SIGNATURES: { mime: string; test: (b: Uint8Array) => boolean }[] = [{ mime: 'audio/mpeg', test: isMp3 }];
 
 /**
- * The MIME type to record for a file, decided from its first bytes, never from the
- * client's claim: a known image or audio type, or application/octet-stream for everything else.
+ * A PDF: the "%PDF-" header followed by a version digit. The format lets the header sit anywhere
+ * in the first 1024 bytes, but only 16 are sniffed and real files start with it.
+ */
+const isPdf = (b: Uint8Array) => ascii(b, 0, 5) === '%PDF-' && b[5] >= 0x30 && b[5] <= 0x39;
+
+export const PDF_MIME = 'application/pdf';
+
+/**
+ * The MIME type to record for a file, decided from its first bytes, never from the client's
+ * claim: a known image or audio type, a PDF, or application/octet-stream for everything else.
  */
 export function sniffMimeType(bytes: Uint8Array): string {
 	return (
 		IMAGE_SIGNATURES.find((s) => s.test(bytes))?.mime ??
 		AUDIO_SIGNATURES.find((s) => s.test(bytes))?.mime ??
-		'application/octet-stream'
+		(isPdf(bytes) ? PDF_MIME : 'application/octet-stream')
 	);
 }
 
 export const isInlineImage = (mimeType: string) => IMAGE_SIGNATURES.some((s) => s.mime === mimeType);
 export const isInlineAudio = (mimeType: string) => AUDIO_SIGNATURES.some((s) => s.mime === mimeType);
+/**
+ * PDFs are shown in the app's own viewer (PDF.js, which fetches the bytes), never by the browser:
+ * the file itself is still served as an opaque download, like any other non-image.
+ */
+export const isViewablePdf = (mimeType: string) => mimeType === PDF_MIME;
 
 /**
  * Make an uploader's filename safe to store and show: drop any path, control characters
